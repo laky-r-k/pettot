@@ -38,6 +38,24 @@ export default function StatusUpdatesTimelineModal({ visible, pet, onClose }) {
     }
   }, [visible, pet]);
 
+  useEffect(() => {
+    const hasActiveJobs = updates.some((item) =>
+      ["pending", "processing"].includes(item.processing_status)
+    );
+    if (!visible || !pet || !hasActiveJobs) return undefined;
+
+    const timer = setInterval(async () => {
+      try {
+        const token = await getIdToken();
+        const data = await api.get(`/pets/${pet.id}/status-updates/`, token);
+        setUpdates(data || []);
+      } catch (err) {
+        console.error("Failed to refresh analysis status:", err);
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [visible, pet, updates, getIdToken]);
+
   async function handleOpenMedia(mediaId, filename) {
     try {
       const token = await getIdToken();
@@ -100,10 +118,33 @@ export default function StatusUpdatesTimelineModal({ visible, pet, onClose }) {
                     <Text style={styles.dateText}>{item.update_date}</Text>
                     <View style={styles.statusPill}>
                       <Text style={styles.statusPillText}>
-                        {item.processing_status === "completed" ? "✅ Analyzed" : "⏳ Queue: Pending"}
+                        {item.processing_status === "completed"
+                          ? "✅ Report ready"
+                          : item.processing_status === "failed"
+                          ? "⚠️ Analysis failed"
+                          : item.processing_status === "processing"
+                          ? "🔄 Processing"
+                          : "⏳ Queued"}
                       </Text>
                     </View>
                   </View>
+
+                  {item.processing_status === "completed" && item.analysis_results ? (
+                    <View style={styles.reportBox}>
+                      <Text style={styles.reportTitle}>Checkup summary</Text>
+                      <Text style={styles.notesText}>
+                        {(() => {
+                          try {
+                            return JSON.parse(item.analysis_results)?.report?.summary ||
+                              "Report is ready for review.";
+                          } catch (_) {
+                            return "Report is ready for review.";
+                          }
+                        })()}
+                      </Text>
+                      <Text style={styles.reportDisclaimer}>Decision support for veterinary review</Text>
+                    </View>
+                  ) : null}
 
                   {item.notes ? (
                     <Text style={styles.notesText}>"{item.notes}"</Text>
@@ -256,6 +297,23 @@ const styles = StyleSheet.create({
     color: "#fbbf24",
     fontSize: 11,
     fontWeight: "600",
+  },
+  reportBox: {
+    backgroundColor: "rgba(96, 165, 250, 0.08)",
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 12,
+  },
+  reportTitle: {
+    color: "#bfdbfe",
+    fontSize: 14,
+    fontWeight: "bold",
+    marginBottom: 6,
+  },
+  reportDisclaimer: {
+    color: "#9ca3af",
+    fontSize: 11,
+    marginTop: 8,
   },
   notesText: {
     color: "#e5e7eb",
