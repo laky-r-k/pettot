@@ -153,5 +153,52 @@ Evaluates Day 1 Baseline vs Day N surgical site photo pair.
 
 ---
 
+## 🚀 Backend deployment
+
+The repository includes a Docker image and a Render Blueprint for the API, the
+analysis worker, and PostgreSQL. Apply `render.yaml` from a Render account after
+you have provisioned an object-storage bucket and the credentials below. The
+Blueprint creates paid Render services and a paid database; review Render's
+current pricing before applying it.
+
+### Object storage
+
+Local development defaults to `STORAGE_BACKEND=local`. Deployment uses
+`STORAGE_BACKEND=object` and a private object-storage bucket that supports the
+S3-compatible API. This is an API compatibility choice, not a requirement to
+use Amazon: configure the bucket name, region, endpoint, access key, and secret
+key for whichever compatible provider you select. AWS uses its standard
+endpoint; compatible providers supply their own endpoint URL. Grant the app
+only the bucket-level permissions needed to upload, read, and delete media.
+
+### Runtime environment
+
+Set these values on both the API and worker services:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | Render Postgres connection string (wired by `render.yaml`) |
+| `STORAGE_BACKEND` | `object` |
+| `OBJECT_STORAGE_BUCKET` | Private bucket name |
+| `OBJECT_STORAGE_REGION` | Provider region (if required) |
+| `OBJECT_STORAGE_ENDPOINT_URL` | Provider endpoint (blank for AWS's default endpoint) |
+| `OBJECT_STORAGE_ACCESS_KEY_ID` | Restricted access key |
+| `OBJECT_STORAGE_SECRET_ACCESS_KEY` | Matching secret key |
+| `GEMINI_API_KEY` | Google AI Studio key for report generation |
+
+The API also needs a Firebase Admin service-account JSON file. Add it as a
+Render Secret File at `/etc/secrets/firebase-credentials.json`; the Blueprint
+sets `FIREBASE_CREDENTIALS_PATH` to that path. Set `CORS_ORIGINS` to the exact
+HTTPS origin(s) of the deployed web frontend. The native Android app does not
+use browser CORS.
+
+After deployment, set `EXPO_PUBLIC_API_URL` to the API's HTTPS URL before
+building the frontend. Configure the frontend's `EXPO_PUBLIC_FIREBASE_*`
+values from the Firebase project used by the backend; those are client config,
+not Firebase Admin credentials. Never commit provider access keys, the Gemini
+key, Firebase service-account JSON, or production `.env` files.
+
+---
+
 ## 📜 License
 Developed for Veterinary AI Triage & Clinical Monitoring.
