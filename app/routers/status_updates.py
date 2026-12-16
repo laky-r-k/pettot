@@ -4,7 +4,6 @@ app/routers/status_updates.py
 Daily post-op check-in upload and retrieval endpoints.
 Heavy lifting (file save, video validation) is delegated to services.
 """
-import os
 from datetime import date
 from typing import Optional
 
@@ -16,7 +15,11 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.db import AnalysisJob, MediaFile, Pet, StatusUpdate, Subscription, User
 from app.schemas.api import AnalysisJobResponse, StatusUpdateResponse
-from app.services.media_service import save_upload_file, resolve_abs_path
+from app.services.media_service import (
+    delete_media_file,
+    local_media_path,
+    save_upload_file,
+)
 from app.services.pet_service import get_pet_for_user
 
 router = APIRouter(tags=["Status Updates"])
@@ -38,7 +41,7 @@ def create_status_update(
 ):
     """
     Daily post-op check-in upload:
-    - Stores 3 files on disk using collision-proof random UUID names
+    - Stores 3 files in private media storage using collision-proof random UUID names
     - Stores paths as relative paths (no public URLs)
     - Validates walking video duration <= 10s
     - Creates the check-in and its durable analysis job before returning
@@ -65,24 +68,22 @@ def create_status_update(
     vid_rel_path, vid_mime, vid_size = save_upload_file(video_file, pet_id)
 
     # 4. Check video duration via OpenCV
-    abs_vid_path = resolve_abs_path(vid_rel_path)
     duration = 0.0
     try:
-        cap = cv2.VideoCapture(abs_vid_path)
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-        if fps > 0:
-            duration = round(float(frame_count / fps), 2)
-        cap.release()
+        with local_media_path(vid_rel_path) as vid_path:
+            cap = cv2.VideoCapture(vid_path)
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            frame_count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+            if fps > 0:
+                duration = round(float(frame_count / fps), 2)
+            cap.release()
     except Exception:
         duration = 0.0
 
     # Allow slight buffer for codec metadata overhead (up to 10.5 seconds)
     if duration > 10.5:
         for p in [face_rel_path, inc_rel_path, vid_rel_path]:
-            abs_p = resolve_abs_path(p)
-            if os.path.exists(abs_p):
-                os.remove(abs_p)
+            delete_media_file(p)
         raise HTTPException(
             status_code=400,
             detail=f"Walking video exceeds 10-second limit ({duration}s detected). Maximum duration is 10.0 seconds.",
@@ -139,10 +140,7 @@ def create_status_update(
     except Exception:
         db.rollback()
         for relative_path in (face_rel_path, inc_rel_path, vid_rel_path):
-            try:
-                os.remove(resolve_abs_path(relative_path))
-            except OSError:
-                pass
+            delete_media_file(relative_path)
         raise
 
     return status_update

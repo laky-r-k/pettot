@@ -3,16 +3,21 @@ app/routers/media.py
 ---------------------
 Permission-checked media download/streaming endpoint.
 """
-import os
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.db import MediaFile, User
-from app.services.media_service import resolve_abs_path
+from app.core.config import settings
+from app.services.media_service import (
+    iter_media_chunks,
+    media_exists,
+    resolve_abs_path,
+)
 from app.services.pet_service import get_pet_for_user
 
 router = APIRouter(tags=["Media"])
@@ -36,12 +41,22 @@ def get_media_file(
     # Enforce permission check on the associated pet
     get_pet_for_user(media.status_update.pet_id, current_user, db)
 
-    abs_path = resolve_abs_path(media.file_path)
-    if not os.path.exists(abs_path):
+    if not media_exists(media.file_path):
         raise HTTPException(status_code=404, detail="File not found on storage")
 
+    if settings.STORAGE_BACKEND == "object":
+        return StreamingResponse(
+            iter_media_chunks(media.file_path),
+            media_type=media.content_type,
+            headers={
+                "Content-Disposition": (
+                    f"attachment; filename*=UTF-8''{quote(media.original_filename)}"
+                )
+            },
+        )
+
     return FileResponse(
-        path=abs_path,
+        path=resolve_abs_path(media.file_path),
         media_type=media.content_type,
         filename=media.original_filename,
     )

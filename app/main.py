@@ -22,8 +22,9 @@ from app.routers import users, pets, subscriptions, doctors, status_updates, med
 # Ensure tables exist (create_all is idempotent — safe to run on every startup)
 Base.metadata.create_all(bind=engine)
 
-# Ensure upload directory exists
-os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+# Ensure local upload directory exists only when using filesystem storage.
+if settings.STORAGE_BACKEND == "local":
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
 app = FastAPI(
     title="PetTot Practice Management API",
@@ -37,7 +38,7 @@ app = FastAPI(
 # Enable CORS for Web and Mobile clients
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

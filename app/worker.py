@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import Base, SessionLocal, engine
 from app.models.db import AnalysisJob, MediaFile, StatusUpdate
-from app.services.media_service import resolve_abs_path
+from app.services.media_service import read_media_file
 from app.services.report_service import generate_checkup_report
 
 MAX_ATTEMPTS = 3
@@ -39,9 +39,7 @@ def claim_job(db: Session) -> int | None:
 
 
 def _read_media(media: MediaFile) -> bytes:
-    path = resolve_abs_path(media.file_path)
-    with open(path, "rb") as file:
-        return file.read()
+    return read_media_file(media.file_path)
 
 
 def _read_media_if_present(media: MediaFile | None) -> bytes | None:

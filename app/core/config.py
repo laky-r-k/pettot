@@ -28,5 +28,22 @@ class Settings:
         _upload_dir = PROJECT_ROOT / _upload_dir
     UPLOAD_DIR: str = str(_upload_dir.resolve())
 
+    # Media storage: local for development, S3-compatible object storage in deployment.
+    STORAGE_BACKEND: str = os.getenv("STORAGE_BACKEND", "local").lower()
+    OBJECT_STORAGE_BUCKET: str = os.getenv("OBJECT_STORAGE_BUCKET", "")
+    OBJECT_STORAGE_REGION: str = os.getenv("OBJECT_STORAGE_REGION", "")
+    OBJECT_STORAGE_ENDPOINT_URL: str = os.getenv("OBJECT_STORAGE_ENDPOINT_URL", "")
+    OBJECT_STORAGE_ACCESS_KEY_ID: str = os.getenv("OBJECT_STORAGE_ACCESS_KEY_ID", "")
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: str = os.getenv("OBJECT_STORAGE_SECRET_ACCESS_KEY", "")
+
+    # Comma-separated origins for browser clients. Native apps do not use CORS.
+    CORS_ORIGINS: list[str] = [
+        origin.strip()
+        for origin in os.getenv("CORS_ORIGINS", "*").split(",")
+        if origin.strip()
+    ]
+
 
 settings = Settings()
+if settings.STORAGE_BACKEND not in {"local", "object"}:
+    raise RuntimeError("STORAGE_BACKEND must be either 'local' or 'object'")
