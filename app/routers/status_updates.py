@@ -9,20 +9,24 @@ from datetime import date
 from typing import Optional
 
 import cv2
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import get_current_user
-from app.models.db import MediaFile, StatusUpdate, User
-from app.schemas.api import StatusUpdateResponse
+from app.models.db import AnalysisJob, MediaFile, Pet, StatusUpdate, Subscription, User
+from app.schemas.api import AnalysisJobResponse, StatusUpdateResponse
 from app.services.media_service import save_upload_file, resolve_abs_path
 from app.services.pet_service import get_pet_for_user
 
 router = APIRouter(tags=["Status Updates"])
 
 
-@router.post("/pets/{pet_id}/status-updates/", response_model=StatusUpdateResponse)
+@router.post(
+    "/pets/{pet_id}/status-updates/",
+    response_model=StatusUpdateResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 def create_status_update(
     pet_id: int,
     face_file: UploadFile = File(..., description="Pet facial photograph"),
@@ -37,7 +41,7 @@ def create_status_update(
     - Stores 3 files on disk using collision-proof random UUID names
     - Stores paths as relative paths (no public URLs)
     - Validates walking video duration <= 10s
-    - Inserts StatusUpdate with processing_status='pending' for future background AI processing
+    - Creates the check-in and its durable analysis job before returning
     """
     # 1. Enforce owner-only authorization
     pet = get_pet_for_user(pet_id, current_user, db, owner_only=True)
@@ -88,7 +92,7 @@ def create_status_update(
     prev_count = db.query(StatusUpdate).filter(StatusUpdate.pet_id == pet.id).count()
     day_number = prev_count + 1
 
-    # 6. Create StatusUpdate parent record
+    # 6. Create check-in, media rows, and durable worker job together.
     status_update = StatusUpdate(
         pet_id=pet.id,
         day_number=day_number,
@@ -97,8 +101,7 @@ def create_status_update(
         processing_status="pending",
     )
     db.add(status_update)
-    db.commit()
-    db.refresh(status_update)
+    db.flush()
 
     # 7. Create MediaFile children records
     media_records = [
@@ -128,9 +131,19 @@ def create_status_update(
             duration_seconds=duration,
         ),
     ]
-    db.add_all(media_records)
-    db.commit()
-    db.refresh(status_update)
+    try:
+        db.add_all(media_records)
+        db.add(AnalysisJob(status_update_id=status_update.id, status="pending"))
+        db.commit()
+        db.refresh(status_update)
+    except Exception:
+        db.rollback()
+        for relative_path in (face_rel_path, inc_rel_path, vid_rel_path):
+            try:
+                os.remove(resolve_abs_path(relative_path))
+            except OSError:
+                pass
+        raise
 
     return status_update
 
@@ -173,6 +186,45 @@ def get_status_update(
     return update
 
 
+@router.get("/analysis-jobs/{job_id}", response_model=AnalysisJobResponse)
+def get_analysis_job(
+    job_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return job progress only to the owner or a subscribed doctor."""
+    job = db.query(AnalysisJob).filter(AnalysisJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    get_pet_for_user(job.status_update.pet_id, current_user, db)
+    return job
+
+
+@router.get("/status-updates/{update_id}/report")
+def get_status_update_report(
+    update_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the generated report to the owner or an authorized doctor."""
+    update = db.query(StatusUpdate).filter(StatusUpdate.id == update_id).first()
+    if not update:
+        raise HTTPException(status_code=404, detail="Status update not found")
+    get_pet_for_user(update.pet_id, current_user, db)
+
+    job = update.analysis_job
+    if not job:
+        raise HTTPException(status_code=404, detail="Analysis job not found")
+    if job.status != "completed" or not job.result_json:
+        raise HTTPException(status_code=409, detail=f"Report is not ready (job status: {job.status})")
+    return {
+        "status_update_id": update.id,
+        "job_id": job.id,
+        "report": job.result_json.get("report"),
+        "model_results": job.result_json.get("model_results", {}),
+    }
+
+
 @router.get("/status-updates/pending/", response_model=list[StatusUpdateResponse])
 def list_pending_status_updates(
     limit: int = 50,
@@ -182,10 +234,19 @@ def list_pending_status_updates(
     """
     Background worker hook: Retrieves unanalyzed status updates for background AI batch processing.
     """
-    return (
+    query = (
         db.query(StatusUpdate)
+        .join(Pet, StatusUpdate.pet_id == Pet.id)
         .filter(StatusUpdate.processing_status == "pending")
         .order_by(StatusUpdate.created_at.asc())
         .limit(limit)
-        .all()
     )
+    if current_user.role == "owner":
+        query = query.filter(Pet.owner_id == current_user.id)
+    elif current_user.role == "doctor":
+        query = query.join(Subscription, Subscription.owner_id == Pet.owner_id).filter(
+            Subscription.doctor_id == current_user.id
+        )
+    else:
+        return []
+    return query.all()

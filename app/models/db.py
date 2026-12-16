@@ -5,7 +5,7 @@ SQLAlchemy ORM models. Single source of truth for the DB schema.
 """
 from datetime import datetime, date
 from sqlalchemy import (
-    Column, Integer, String, Float, Boolean,
+    Column, Integer, String, Float, Boolean, JSON,
     ForeignKey, Date, DateTime, UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
@@ -91,6 +91,39 @@ class StatusUpdate(Base):
         cascade="all, delete-orphan",
         order_by="MediaFile.id.asc()",
     )
+    analysis_job = relationship(
+        "AnalysisJob", back_populates="status_update", uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def analysis_job_id(self):
+        return self.analysis_job.id if self.analysis_job else None
+
+    @property
+    def analysis_job_status(self):
+        return self.analysis_job.status if self.analysis_job else None
+
+
+class AnalysisJob(Base):
+    """Durable worker job for analyzing one daily check-in."""
+    __tablename__ = "analysis_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    status_update_id = Column(
+        Integer, ForeignKey("status_updates.id", ondelete="CASCADE"),
+        nullable=False, unique=True, index=True,
+    )
+    status = Column(String, nullable=False, default="pending", index=True)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    available_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    last_error = Column(String, nullable=True)
+    result_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    status_update = relationship("StatusUpdate", back_populates="analysis_job")
 
 
 class MediaFile(Base):
