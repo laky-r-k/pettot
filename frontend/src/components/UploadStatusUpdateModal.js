@@ -145,7 +145,7 @@ export default function UploadStatusUpdateModal({ visible, pet, onClose, onSucce
         throw new Error(errJson.detail || `Upload failed with status ${response.status}`);
       }
 
-      alertMsg("Check-In Saved!", "Daily recovery status update and media files uploaded successfully.");
+      alertMsg("Check-In Saved!", "Your check-in was uploaded and queued for analysis.");
       resetForm();
       if (onSuccess) onSuccess();
       onClose();

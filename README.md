@@ -106,6 +106,26 @@ pip install -r requirements.txt
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
+### 4. Running daily checkup analysis
+
+Start the analysis worker in a second terminal from the repository root. The API
+and worker must use the same `DATABASE_URL` and `UPLOAD_DIR`. Configure
+`GEMINI_API_KEY` (or `GOOGLE_API_KEY`) for LangChain report generation.
+
+```bash
+python3 -m app.worker
+```
+
+The upload endpoint returns after it has saved the check-in and queued an
+analysis job. The worker runs the face model, compares an incision image with
+the first available check-in baseline, and generates a structured report. A
+walking-video result is explicitly marked not analyzed until a video model is
+integrated. Owners and subscribed doctors can read the same report through the
+authorized API and the recovery timeline.
+
+Job status: `GET /analysis-jobs/{job_id}`. Report:
+`GET /status-updates/{update_id}/report`.
+
 * **Interactive Web Dashboard**: Navigate to [`http://localhost:8000/`](http://localhost:8000/) in your browser to upload photos and test both features live!
 * **Swagger API Documentation**: Navigate to [`http://localhost:8000/docs`](http://localhost:8000/docs) for full interactive API specs.
 
