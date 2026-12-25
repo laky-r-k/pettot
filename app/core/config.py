@@ -43,6 +43,10 @@ class Settings:
         if origin.strip()
     ]
 
+    # Render's free web plan has no standalone free worker service. The demo
+    # deployment runs the queue poller in a daemon thread inside the API process.
+    RUN_WORKER_IN_API: bool = os.getenv("RUN_WORKER_IN_API", "false").lower() == "true"
+
 
 settings = Settings()
 if settings.STORAGE_BACKEND not in {"local", "object"}:

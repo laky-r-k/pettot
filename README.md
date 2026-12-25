@@ -155,11 +155,17 @@ Evaluates Day 1 Baseline vs Day N surgical site photo pair.
 
 ## 🚀 Backend deployment
 
-The repository includes a Docker image and a Render Blueprint for the API, the
-analysis worker, and PostgreSQL. Apply `render.yaml` from a Render account after
-you have provisioned an object-storage bucket and the credentials below. The
-Blueprint creates paid Render services and a paid database; review Render's
-current pricing before applying it.
+The repository includes a Docker image and a Render Blueprint for a free demo
+deployment. It creates one free web service and one free PostgreSQL database.
+To avoid Render's paid background-worker service, the API process starts the
+analysis poller in a daemon thread when `RUN_WORKER_IN_API=true`.
+
+This setup is for demos. Render's free web service can sleep after inactivity,
+so its first request can be slow and queued analysis pauses while it sleeps.
+Render's free PostgreSQL database expires after 30 days. The API and worker
+share the web service's memory, so large image/video analysis can run out of
+memory. Upgrade the service/database or use a separate always-on worker for a
+reliable deployment.
 
 ### Object storage
 
@@ -173,7 +179,7 @@ only the bucket-level permissions needed to upload, read, and delete media.
 
 ### Runtime environment
 
-Set these values on both the API and worker services:
+Set these values on the API service:
 
 | Variable | Value |
 | --- | --- |
@@ -185,6 +191,7 @@ Set these values on both the API and worker services:
 | `OBJECT_STORAGE_ACCESS_KEY_ID` | Restricted access key |
 | `OBJECT_STORAGE_SECRET_ACCESS_KEY` | Matching secret key |
 | `GEMINI_API_KEY` | Google AI Studio key for report generation |
+| `RUN_WORKER_IN_API` | `true` (wired by `render.yaml`) |
 
 The API also needs a Firebase Admin service-account JSON file. Add it as a
 Render Secret File at `/etc/secrets/firebase-credentials.json`; the Blueprint

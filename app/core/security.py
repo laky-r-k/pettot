@@ -10,14 +10,22 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from typing import Dict, Any
+from threading import Lock
 
 from app.core.config import settings
 from app.core.database import get_db
 
-# Initialize Firebase Admin app singleton (safe to call multiple times)
-if not firebase_admin._apps:
-    cred = credentials.Certificate(settings.FIREBASE_CREDENTIALS_PATH)
-    firebase_admin.initialize_app(cred)
+_firebase_init_lock = Lock()
+
+
+def _ensure_firebase_admin_initialized() -> None:
+    """Load Firebase Admin credentials on the first authenticated request."""
+    if firebase_admin._apps:
+        return
+    with _firebase_init_lock:
+        if not firebase_admin._apps:
+            cred = credentials.Certificate(settings.FIREBASE_CREDENTIALS_PATH)
+            firebase_admin.initialize_app(cred)
 
 bearer_scheme = HTTPBearer()
 
@@ -29,6 +37,7 @@ def verify_firebase_token(token: str) -> Dict[str, Any]:
     - 'uid': The unique Firebase user ID
     - 'email': The user's email address
     """
+    _ensure_firebase_admin_initialized()
     try:
         return fb_auth.verify_id_token(token)
     except fb_auth.ExpiredIdTokenError:

@@ -208,8 +208,28 @@ def process_job(job_id: int) -> None:
         db.close()
 
 
-def run_worker() -> None:
+def _recover_interrupted_jobs() -> None:
+    """Requeue jobs left processing when a free web instance spun down."""
+    db = SessionLocal()
+    try:
+        now = datetime.utcnow()
+        jobs = db.query(AnalysisJob).filter(AnalysisJob.status == "processing").all()
+        for job in jobs:
+            job.status = "pending"
+            job.available_at = now
+            job.started_at = None
+            job.last_error = "Requeued after the web service restarted."
+            job.status_update.processing_status = "pending"
+        if jobs:
+            db.commit()
+    finally:
+        db.close()
+
+
+def run_worker(recover_interrupted: bool = False) -> None:
     Base.metadata.create_all(bind=engine)
+    if recover_interrupted:
+        _recover_interrupted_jobs()
     print("PetTot analysis worker started")
     while True:
         db = SessionLocal()
