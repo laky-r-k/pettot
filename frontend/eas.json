@@ -3,6 +3,9 @@
     "preview": {
       "environment": "preview",
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://pettot.onrender.com"
+      },
       "android": {
         "buildType": "apk"
       }
