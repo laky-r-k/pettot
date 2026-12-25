@@ -3,8 +3,15 @@ import { Platform } from "react-native";
 
 // On Android Emulator, localhost points to the device itself.
 // 10.0.2.2 reaches the host computer's localhost.
-const DEFAULT_URL = Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://localhost:8000";
-export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || DEFAULT_URL;
+const LOCAL_DEFAULT_URL = Platform.OS === "android" ? "http://10.0.2.2:8000" : "http://localhost:8000";
+const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+const isDevelopment = typeof __DEV__ !== "undefined" && __DEV__;
+
+if (!configuredApiUrl && !isDevelopment) {
+  throw new Error("Set EXPO_PUBLIC_API_URL to the deployed PetTot API URL before building.");
+}
+
+export const API_BASE_URL = configuredApiUrl || LOCAL_DEFAULT_URL;
 
 /**
  * Universal API Client with automatic Bearer token injection

@@ -205,6 +205,12 @@ values from the Firebase project used by the backend; those are client config,
 not Firebase Admin credentials. Never commit provider access keys, the Gemini
 key, Firebase service-account JSON, or production `.env` files.
 
+Set the API URL and Firebase client values in Expo's `preview` environment
+(or copy `frontend/.env.example` to `frontend/.env` for local development). The
+APK preview profile explicitly uses that EAS environment. A non-development
+frontend build now fails early if `EXPO_PUBLIC_API_URL` is missing, instead of
+silently targeting localhost.
+
 ---
 
 ## 📜 License
