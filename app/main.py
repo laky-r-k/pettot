@@ -6,6 +6,8 @@ This file's only job: create the app, add middleware, and mount routers.
 Business logic lives in routers/ and services/.
 """
 import os
+from contextlib import asynccontextmanager
+from threading import Thread
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -22,8 +24,25 @@ from app.routers import users, pets, subscriptions, doctors, status_updates, med
 # Ensure tables exist (create_all is idempotent — safe to run on every startup)
 Base.metadata.create_all(bind=engine)
 
-# Ensure upload directory exists
-os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+# Ensure local upload directory exists only when using filesystem storage.
+if settings.STORAGE_BACKEND == "local":
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    if settings.RUN_WORKER_IN_API:
+        from app.worker import run_worker
+
+        worker_thread = Thread(
+            target=run_worker,
+            kwargs={"recover_interrupted": True},
+            name="pettot-analysis-worker",
+            daemon=True,
+        )
+        worker_thread.start()
+        application.state.analysis_worker_thread = worker_thread
+    yield
+
 
 app = FastAPI(
     title="PetTot Practice Management API",
@@ -32,12 +51,13 @@ app = FastAPI(
         "and Daily Post-Op Recovery Media"
     ),
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 # Enable CORS for Web and Mobile clients
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
