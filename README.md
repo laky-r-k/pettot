@@ -1,217 +1,196 @@
-# 🐾 PetTot AI - Veterinary Clinical Vision Engine
+# PetTot
 
-PetTot AI is an advanced veterinary clinical vision backend built with **FastAPI**, **OpenCV**, **MediaPipe**, and **Google Gemini 2.5 Flash Vision**. It translates validated veterinary clinical research into objective, real-time algorithmic scoring and automated triage.
+PetTot is a mobile-first pet recovery checkup app built with **React Native and Expo**. Pet owners can record daily recovery checkups with notes, a pet face photo, an incision photo, and a short walking video. A FastAPI backend stores checkups and queues analysis for a background worker. Owners and subscribed doctors can review the resulting report and media through the app.
 
----
+PetTot is an experimental **veterinary decision-support** project. Its image signals and generated summaries have not been clinically validated and are not a diagnosis or a substitute for veterinary care. Walking videos are stored but are currently not analyzed by a video model. Missing media and skipped comparisons are reported explicitly.
 
-## 🌟 Key Features
+## What is in this repository
 
-### 1. 🐱🐶 Grimace Pain Detector (`models/Visual_Grimace_Calculator/`)
-Translates validated veterinary clinical research—specifically the **Feline Grimace Scale (FGS)** and **Canine Grimace Scale (CGS)**—into objective algorithmic pain scoring.
+- `frontend/`: Expo app for Android and web, with Firebase Authentication.
+- `app/`: FastAPI API, SQLAlchemy models, Firebase token verification, routers, services, and the analysis worker.
+- `models/`: image analysis code for facial grimace signals and incision image comparison.
+- `Dockerfile`, `render.yaml`: container and Render demo deployment configuration.
 
-* **Face Alignment & Landmark Detection**: Crops and normalizes head pose using 35 facial keypoints mapping eyes, ears, nose tip, and muzzle perimeter.
-* **Geometric Feature Calculations**:
-  * **Eye Aspect Ratio ($EAR$)**: Quantifies orbital tightening by measuring vertical eye opening against horizontal width:
-    $$EAR = \frac{\|p_2 - p_6\| + \|p_3 - p_5\|}{2 \|p_1 - p_4\|}$$
-    * $> 0.28 \implies \text{Score } 0$ (Normal)
-    * $0.18 - 0.28 \implies \text{Score } 1$ (Moderate Squint)
-    * $< 0.18 \implies \text{Score } 2$ (Severe Tightening)
-  * **Ear Angle Vector ($\theta_{ear}$)**: Inner angle formed between ear tip keypoints ($E_L, E_R$) and inter-ocular center line ($C$).
-    * $< 35^\circ \implies \text{Score } 0$ (Normal)
-    * $35^\circ - 60^\circ \implies \text{Score } 1$ (Moderate Flattening)
-    * $> 60^\circ \implies \text{Score } 2$ (Severe Outward Rotation)
-  * **Muzzle Aspect Ratio ($MAR$)**: Width-to-height ratio of muzzle bounding polygon. Increased tension causes horizontal compression ($MAR$ increases).
-    * Baseline $\pm 5\% \implies \text{Score } 0$
-    * Baseline $+6\%$ to $+15\% \implies \text{Score } 1$
-    * Baseline $> +15\% \implies \text{Score } 2$
-  * **Head Position Score (AU4)**: Evaluates head drop below shoulder/spine line.
-* **Total Grimace Score**:
-  $$\text{Total Grimace Score} = \sum_{i=1}^4 \text{AU}_i \quad (\text{Max Score } 8)$$
-  * 🟢 **Score 0–2 (Green)**: Normal post-operative status.
-  * 🟡 **Score 3–4 (Yellow)**: Moderate pain; flagged for 12-hour observation.
-  * 🔴 **Score 5–8 (Red)**: Severe acute pain; immediate triage flag raised.
-* **Zero-Shot Fallback Pipeline (Gemini Flash Vision)**: Automatically engages when keypoint landmark detection confidence is low or lighting is poor, leveraging a structured JSON schema constraint via Gemini 2.5 Flash.
+## Main workflow
 
----
+1. A user signs in with Firebase and completes an owner or doctor profile in PetTot.
+2. An owner creates a pet and submits a daily checkup. The current upload form expects a face image, incision image, walking video of up to 10 seconds, and optional notes.
+3. The API stores the media and creates a pending analysis job, then responds without waiting for the full analysis.
+4. The worker analyzes available face and incision images, compares an incision with an earlier baseline when available, and asks Gemini through LangChain to format a structured report from the supplied notes and model results.
+5. The report and processing state can be read by authorized owners and subscribed doctors. A missing file is surfaced in the report; a present walking video is marked not analyzed.
 
-### 2. 🩹 Incision Scanner (`models/Incision_Change_Detection/`)
-Quantitatively tracks surgical site healing, identifying early **Surgical Site Infections (SSI)**, localized swelling, and wound opening (**dehiscence**) by evaluating day-over-day image pairs (Day 1 Baseline vs. Day $N$).
+The analysis worker can run as a separate process locally. The Render demo configuration runs it in a daemon thread inside the API service.
 
-* **Pre-Processing & Alignment Pipeline**:
-  * **Bounding Box Crop**: Crops surgical region with a 20% outer border buffer.
-  * **Gray-World Color Normalization**: Corrects home lighting color casts (warm incandescent vs. cool daylight) by scaling color channels to an average gray value ($\mu_R = \mu_G = \mu_B$).
-  * **Spatial Scale Normalization**: Resizes images to standard $512 \times 512\text{px}$.
-* **Infection & Erythema Detection via HSV Segmentation**:
-  * **Incision Line Isolation (Sobel Edge Mask)**: Applies Sobel gradient filtering to identify suture lines, creating a dilated binary mask ($M_{\text{wound}}$) representing primary incision site + 15-pixel radius surrounding buffer.
-  * **Erythema Segmentation Thresholds**: Isolates red/pink hue spectrums associated with inflammation:
-    * Hue Range 1: $0^\circ \le H \le 12^\circ$ (Deep Reds / Active Inflammation)
-    * Hue Range 2: $165^\circ \le H \le 180^\circ$ (Magenta-Reds)
-    * Saturation Filter: $S \ge 50$ (filters out normal skin tones)
-  * **Erythema Pixel Ratio ($E_r$)**:
-    $$E_r = \left( \frac{\sum P_{\text{red}} \cap M_{\text{wound}}}{\sum P_{\text{total}} \cap M_{\text{wound}}} \right) \times 100$$
-* **Delta Comparison Engine ($\Delta E$)**:
-  $$\Delta E = \left( \frac{E_{\text{current}} - E_{\text{base}}}{\max(E_{\text{base}}, 0.1)} \right) \times 100$$
-* **Dehiscence & Gap Detection**: Evaluates suture line continuity. Structural gaps or openings along the incision line automatically trigger an urgent triage flag.
-* **Triage Matrix**:
-  * 🟢 **Green (On Track)**: $\Delta E < +20\%$. Erythema stable or decreasing. Suture line intact.
-  * 🟡 **Yellow (Watchlist Flag)**: $+20\% \le \Delta E < +50\%$. Moderate redness increase. Triggers request for updated photo in 12 hours.
-  * 🔴 **Red (Urgent Triage)**: $\Delta E \ge +50\%$ OR structural gap detected along suture contour. Escalates to veterinary dashboard with an annotated overlay mask.
+## Requirements
 
----
+- Git
+- Python 3.10 or newer (the Docker image uses Python 3.11)
+- Node.js and npm compatible with the installed Expo SDK; use a current supported Node LTS version
+- Expo Go on an Android phone for a quick preview, or an Android emulator for emulator testing
+- Firebase project with Email/Password Authentication enabled
+- Gemini API key for report generation
 
-## 📁 Repository Structure
+Android Studio is not required to run the app on a physical phone with Expo Go or to create an APK with EAS Build. Android Studio is needed if you want to manage a local Android emulator or native Android tooling.
 
-```
-pettot/
-├── main.py                            # FastAPI application server & interactive HTML test UI
-├── models/
-│   ├── Visual_Grimace_Calculator/     # Grimace Pain Detector model package
-│   │   ├── __init__.py
-│   │   ├── landmark_extractor.py     # 35-keypoint landmark detection & pose crop
-│   │   ├── metrics.py                # EAR, Ear Angle, MAR & AU classification logic
-│   │   ├── gemini_fallback.py        # Zero-shot Gemini Flash Vision fallback integration
-│   │   └── grimace_detector.py       # Main Grimace Pain Detector coordinator
-│   └── Incision_Change_Detection/    # Incision Scanner model package
-│       ├── __init__.py
-│       ├── preprocessor.py           # 20% border crop, Gray-World, 512x512 resize
-│       ├── erythema_segmenter.py     # Sobel M_wound (15px buffer) & HSV red segmentation
-│       ├── dehiscence_detector.py    # Structural gap & wound opening detector
-│       └── incision_scanner.py       # Day 1 vs Day N delta engine & overlay generator
-└── README.md                          # Project documentation
-```
+## Local development
 
----
+### 1. Clone and install backend dependencies
 
-## 🛠️ Quick Start & Installation
-
-### 1. Requirements
-* Python 3.10+
-* Dependencies: `fastapi`, `uvicorn`, `opencv-python`, `numpy`, `mediapipe`, `google-genai`, `pillow`
-
-### 2. Installation
+From the repository root:
 
 ```bash
-# Clone the repository
-git clone https://github.com/your-username/pettot.git
+git clone https://github.com/laky-r-k/pettot.git
 cd pettot
-
-# Install dependencies from requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 3. Running the FastAPI Application
+On Windows, activate the environment with `.venv\\Scripts\\activate` instead of `source .venv/bin/activate`.
+
+### 2. Configure local environment
+
+Copy the frontend example file and fill it with your own values:
 
 ```bash
-# Start FastAPI backend with hot-reload
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+cp frontend/.env.example frontend/.env
 ```
 
-### 4. Running daily checkup analysis
+Set the `EXPO_PUBLIC_FIREBASE_*` values from **Firebase Console → Project settings → Your apps → Web app → SDK setup and configuration**. Set `EXPO_PUBLIC_API_URL` to the local backend URL for your preview target:
 
-Start the analysis worker in a second terminal from the repository root. The API
-and worker must use the same `DATABASE_URL` and `UPLOAD_DIR`. Configure
-`GEMINI_API_KEY` (or `GOOGLE_API_KEY`) for LangChain report generation.
+- Web browser on the development computer: `http://localhost:8000`
+- Android emulator: `http://10.0.2.2:8000`
+- Physical phone: `http://<computer-LAN-IP>:8000` (phone and computer must be on the same network; allow the port through the computer firewall if needed)
+
+`EXPO_PUBLIC_*` values are bundled into the client app and are visible to users. Firebase Web config is client configuration, not an Admin credential. Never put Firebase Admin JSON, Gemini keys, or object-storage secrets in `frontend/.env` or any `EXPO_PUBLIC_*` variable.
+
+For local API authentication, place the Firebase Admin service-account JSON in a safe local file that is ignored by Git (the default path is `./firebase-credentials.json`), or set `FIREBASE_CREDENTIALS_PATH` to its location. Do not commit or share this file. Set `GEMINI_API_KEY` in a root `.env` file for reports; `GOOGLE_API_KEY` is also accepted. A local `.env` can include:
+
+```dotenv
+DATABASE_URL=sqlite:///./pettot.db
+FIREBASE_CREDENTIALS_PATH=./firebase-credentials.json
+GEMINI_API_KEY=replace-with-your-key
+STORAGE_BACKEND=local
+UPLOAD_DIR=./uploads
+RUN_WORKER_IN_API=false
+```
+
+The API loads the root `.env`; the Expo frontend loads `frontend/.env`. Keep both files out of Git. For local development, SQLite and local filesystem media storage are the defaults.
+
+### 3. Run API and worker
+
+Open a terminal at the repository root, activate `.venv`, and start the API:
 
 ```bash
-python3 -m app.worker
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The upload endpoint returns after it has saved the check-in and queued an
-analysis job. The worker runs the face model, compares an incision image with
-the first available check-in baseline, and generates a structured report. A
-walking-video result is explicitly marked not analyzed until a video model is
-integrated. Owners and subscribed doctors can read the same report through the
-authorized API and the recovery timeline.
+Open a second terminal at the repository root and start the job worker:
 
-Job status: `GET /analysis-jobs/{job_id}`. Report:
-`GET /status-updates/{update_id}/report`.
+```bash
+source .venv/bin/activate
+python -m app.worker
+```
 
-* **Interactive Web Dashboard**: Navigate to [`http://localhost:8000/`](http://localhost:8000/) in your browser to upload photos and test both features live!
-* **Swagger API Documentation**: Navigate to [`http://localhost:8000/docs`](http://localhost:8000/docs) for full interactive API specs.
+The API is at `http://localhost:8000`, interactive API docs are at `http://localhost:8000/docs`, and the health endpoint is `http://localhost:8000/health`. The worker and API must use the same database and storage settings. Keep both processes running while testing checkup processing.
 
----
+### 4. Run the Expo app and preview edits on mobile
 
-## 📡 API Endpoints Summary
+Open another terminal:
 
-### `POST /api/grimace/analyze`
-Evaluates facial photograph for Grimace Pain score.
+```bash
+cd frontend
+npm install
+npx expo start
+```
 
-* **Form Data**:
-  * `file`: (Image file) Front-facing pet facial photo.
-  * `baseline_mar`: (float, default `2.0`) Baseline Muzzle Aspect Ratio.
-  * `force_fallback`: (bool, default `false`) Force zero-shot Gemini Vision fallback.
-* **Returns**: JSON object with Action Unit scores, metrics, total score (0-8), triage color (`GREEN`, `YELLOW`, `RED`), and Base64 visual alignment preview.
+Install **Expo Go** on your Android phone, connect the phone and development computer to the same Wi-Fi, then scan the QR code shown by Expo. Keep the Expo command running. Edit and save a screen or component; **Fast Refresh** should show the changes on the phone automatically. This is the quickest way to see the app at mobile size while developing.
 
-### `POST /api/incision/scan`
-Evaluates Day 1 Baseline vs Day N surgical site photo pair.
+If the phone cannot reach the development server, check that both devices are on the same network and try Expo's tunnel connection from the terminal. Ensure `EXPO_PUBLIC_API_URL` points to an address the phone can reach; `localhost` on the phone means the phone itself, not the development computer.
 
-* **Form Data**:
-  * `day1_file`: (Image file) Day 1 Baseline surgical photo.
-  * `dayN_file`: (Image file) Day N Post-Op surgical photo.
-  * `crop_x`, `crop_y`, `crop_w`, `crop_h`: (Optional ints) Bounding box coordinates.
-* **Returns**: JSON object with $E_{\text{base}}$, $E_{\text{current}}$, $\Delta E\%$, dehiscence detection flag, triage recommendation, and Base64 annotated overlay mask.
+Other preview options:
 
----
+- Press `w` in the Expo terminal to open the web version.
+- Start an Android emulator, then press `a` (requires a configured emulator).
+- The project's npm scripts also include `npm run android` and `npm run web`.
 
-## 🚀 Backend deployment
+## Firebase setup
 
-The repository includes a Docker image and a Render Blueprint for a free demo
-deployment. It creates one free web service and one free PostgreSQL database.
-To avoid Render's paid background-worker service, the API process starts the
-analysis poller in a daemon thread when `RUN_WORKER_IN_API=true`.
+1. Create or select the Firebase project used by PetTot.
+2. In Firebase Console, add a Web app and copy its SDK config values.
+3. Enable **Authentication → Sign-in method → Email/Password**.
+4. Configure the six `EXPO_PUBLIC_FIREBASE_*` client variables for local Expo and EAS Preview builds.
+5. Create a Firebase Admin service-account credential for the backend and provide its JSON file through a secure local path or Render Secret File.
 
-This setup is for demos. Render's free web service can sleep after inactivity,
-so its first request can be slow and queued analysis pauses while it sleeps.
-Render's free PostgreSQL database expires after 30 days. The API and worker
-share the web service's memory, so large image/video analysis can run out of
-memory. Upgrade the service/database or use a separate always-on worker for a
-reliable deployment.
+The frontend uses Firebase client configuration to sign in. The backend verifies Firebase ID tokens using Firebase Admin credentials. These are separate configurations and must not be swapped.
 
-### Object storage
+## API and job endpoints
 
-Local development defaults to `STORAGE_BACKEND=local`. Deployment uses
-`STORAGE_BACKEND=object` and a private object-storage bucket that supports the
-S3-compatible API. This is an API compatibility choice, not a requirement to
-use Amazon: configure the bucket name, region, endpoint, access key, and secret
-key for whichever compatible provider you select. AWS uses its standard
-endpoint; compatible providers supply their own endpoint URL. Grant the app
-only the bucket-level permissions needed to upload, read, and delete media.
+The API publishes the full request/response schemas at `/docs`. Common routes include:
 
-### Runtime environment
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | API health status |
+| `GET` | `/me` | Current authenticated user |
+| `POST` / `GET` | `/users/` | Register and list user profiles (authorized) |
+| `POST` / `GET` | `/pets/` | Create and list accessible pets |
+| `POST` | `/pets/{pet_id}/status-updates/` | Submit checkup media and notes; returns `202 Accepted` |
+| `GET` | `/pets/{pet_id}/status-updates/` | Read a pet's checkup timeline |
+| `GET` | `/analysis-jobs/{job_id}` | Read analysis job status |
+| `GET` | `/status-updates/{update_id}/report` | Read the generated report |
+| `GET` | `/media/{media_id}` | Read authorized private media |
+| `GET` | `/doctors/me/subscriptions/` | Doctor's subscribed owner/pet roster |
+| `POST` / `GET` / `DELETE` | `/subscriptions/...` | Manage owner-doctor subscriptions |
 
-Set these values on the API service:
+Protected routes expect `Authorization: Bearer <Firebase-ID-token>`. The API enforces owner/doctor access rules; see `/docs` and the router code for exact request schemas and permissions.
 
-| Variable | Value |
-| --- | --- |
-| `DATABASE_URL` | Render Postgres connection string (wired by `render.yaml`) |
-| `STORAGE_BACKEND` | `object` |
-| `OBJECT_STORAGE_BUCKET` | Private bucket name |
-| `OBJECT_STORAGE_REGION` | Provider region (if required) |
-| `OBJECT_STORAGE_ENDPOINT_URL` | Provider endpoint (blank for AWS's default endpoint) |
-| `OBJECT_STORAGE_ACCESS_KEY_ID` | Restricted access key |
-| `OBJECT_STORAGE_SECRET_ACCESS_KEY` | Matching secret key |
-| `GEMINI_API_KEY` | Google AI Studio key for report generation |
-| `RUN_WORKER_IN_API` | `true` (wired by `render.yaml`) |
+## Build an Android pre-release APK with EAS
 
-The API also needs a Firebase Admin service-account JSON file. Add it as a
-Render Secret File at `/etc/secrets/firebase-credentials.json`; the Blueprint
-sets `FIREBASE_CREDENTIALS_PATH` to that path. Set `CORS_ORIGINS` to the exact
-HTTPS origin(s) of the deployed web frontend. The native Android app does not
-use browser CORS.
+The checked-in `frontend/eas.json` defines a `preview` profile for an internal Android APK and points it at `https://pettot.onrender.com`.
 
-After deployment, set `EXPO_PUBLIC_API_URL` to the API's HTTPS URL before
-building the frontend. Configure the frontend's `EXPO_PUBLIC_FIREBASE_*`
-values from the Firebase project used by the backend; those are client config,
-not Firebase Admin credentials. Never commit provider access keys, the Gemini
-key, Firebase service-account JSON, or production `.env` files.
+1. In the Expo account, open the PetTot project's **Environment variables** and select the `preview` environment.
+2. Add the six Firebase client values as `EXPO_PUBLIC_FIREBASE_API_KEY`, `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, `EXPO_PUBLIC_FIREBASE_PROJECT_ID`, `EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET`, `EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, and `EXPO_PUBLIC_FIREBASE_APP_ID`. These are public client values and are embedded in the APK.
+3. From `frontend/`, log in and verify the environment variables:
 
-Set the API URL and Firebase client values in Expo's `preview` environment
-(or copy `frontend/.env.example` to `frontend/.env` for local development). The
-APK preview profile explicitly uses that EAS environment. A non-development
-frontend build now fails early if `EXPO_PUBLIC_API_URL` is missing, instead of
-silently targeting localhost.
+   ```bash
+   npx eas-cli login
+   npx eas-cli env:list --environment preview
+   ```
 
----
+4. Start a new build after saving the variables:
 
-## 📜 License
-Developed for Veterinary AI Triage & Clinical Monitoring.
+   ```bash
+   npx eas-cli build --platform android --profile preview
+   ```
+
+5. Follow the build URL printed by EAS, download the APK when it finishes, and test sign-in, checkup upload, report status, and media display on a device.
+
+If a build started before environment variables were saved, it will not receive later changes. Cancel that build if desired and create a new one. Never add Firebase Admin JSON, Gemini API keys, database credentials, or object-storage credentials to EAS frontend variables.
+
+## Backend deployment (Render demo)
+
+The repository includes `render.yaml` and a Dockerfile for a demo deployment with a Render web service and PostgreSQL database. Configure the Blueprint's prompted values in the Render dashboard. The API needs:
+
+- `DATABASE_URL` from the Render PostgreSQL resource
+- `STORAGE_BACKEND=object` and the bucket, region, endpoint, access key ID, and secret access key for the S3-compatible object-storage provider
+- `GEMINI_API_KEY` for report generation
+- `FIREBASE_CREDENTIALS_PATH=/etc/secrets/firebase-credentials.json` and a Render Secret File at that path
+- `CORS_ORIGINS` for browser clients
+- `RUN_WORKER_IN_API=true` (set by the Blueprint)
+
+Do not commit these server secrets. For the Android app, set the API URL in the EAS preview configuration; native requests do not use browser CORS.
+
+This is a low-cost demo configuration, not production hosting. A free Render web service can sleep after inactivity, so requests may have a cold start and analysis pauses while the instance sleeps. The configured free PostgreSQL database has a limited lifetime. Running the worker inside the web service shares its memory with the API, which can constrain image/video processing. Use durable database hosting and an always-on worker for reliable operation.
+
+## Security and clinical limitations
+
+- Never commit `.env` files, Firebase Admin service-account JSON, Gemini keys, database passwords, or object-storage access keys.
+- Treat uploaded pet media and reports as private. API access is authenticated and media access is permission checked.
+- Client-side Firebase config values beginning with `EXPO_PUBLIC_` are not secrets.
+- Model outputs and LLM-generated report text are unvalidated decision-support signals. They can be incorrect or incomplete; a veterinarian must interpret them. PetTot does not diagnose or prescribe treatment.
+- The walking video is not currently analyzed. If media is missing, the report states that analysis or comparison was skipped.
+
+## License
+
+No license is currently specified. Add a `LICENSE` file before granting reuse rights.
