@@ -192,5 +192,4 @@ This is a low-cost demo configuration, not production hosting. A free Render web
 - The walking video is not currently analyzed. If media is missing, the report states that analysis or comparison was skipped.
 
 ## License
-
-No license is currently specified. Add a `LICENSE` file before granting reuse rights.
+PetTot is licensed under the MIT License. See [LICENSE](LICENSE) for the full terms.
