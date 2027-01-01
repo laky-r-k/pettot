@@ -53,6 +53,56 @@ class UserResponse(BaseModel):
         from_attributes = True
 
 
+class OwnerProfileResponse(BaseModel):
+    id: int
+    username: str
+    name: str
+    bio: Optional[str] = None
+    avatar_url: Optional[str] = None
+
+
+class OwnerProfileUpdate(BaseModel):
+    name: Optional[str] = None
+    bio: Optional[str] = None
+
+
+class PetProfileUpdate(BaseModel):
+    bio: Optional[str] = None
+
+
+class SocialPostMediaResponse(BaseModel):
+    id: int
+    original_filename: str
+    content_type: str
+    file_size_bytes: Optional[int] = None
+    position: int
+    media_url: str
+
+    class Config:
+        from_attributes = True
+
+
+class SocialPostResponse(BaseModel):
+    id: int
+    pet_id: int
+    pet_name: str
+    author_username: str
+    caption: Optional[str] = None
+    created_at: datetime
+    media_files: list[SocialPostMediaResponse] = []
+
+
+class SocialPetProfileResponse(BaseModel):
+    id: int
+    name: str
+    species: str
+    age: int
+    bio: Optional[str] = None
+    profile_photo_url: Optional[str] = None
+    owner_username: str
+    posts: list[SocialPostResponse]
+
+
 # ── Subscriptions ─────────────────────────────────────────────────────────────
 
 class SubscriptionCreate(BaseModel):

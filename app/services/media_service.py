@@ -38,14 +38,14 @@ def _object_storage_client():
     )
 
 
-def _key_for(pet_id: int, filename: str | None) -> str:
+def _key_for(pet_id: int, filename: str | None, namespace: str = "pets") -> str:
     ext = os.path.splitext(filename or "")[1].lower() or ".bin"
-    return f"pets/{pet_id}/{uuid.uuid4().hex}{ext}"
+    return f"{namespace}/{pet_id}/{uuid.uuid4().hex}{ext}"
 
 
-def save_upload_file(file: UploadFile, pet_id: int) -> tuple[str, str, int]:
+def save_upload_file(file: UploadFile, pet_id: int, namespace: str = "pets") -> tuple[str, str, int]:
     """Save an upload privately and return its storage key, MIME type, and size."""
-    key = _key_for(pet_id, file.filename)
+    key = _key_for(pet_id, file.filename, namespace)
     content_type = file.content_type or "application/octet-stream"
     file.file.seek(0, os.SEEK_END)
     size = file.file.tell()
