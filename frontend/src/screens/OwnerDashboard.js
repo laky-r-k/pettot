@@ -6,6 +6,7 @@ import useResource from '../hooks/useResource';
 import AppModal from '../components/AppModal';
 import UploadStatusUpdateModal from '../components/UploadStatusUpdateModal';
 import StatusUpdatesTimelineModal from '../components/StatusUpdatesTimelineModal';
+import SocialProfileScreen from './SocialProfileScreen';
 import { Avatar, Brand, Button, EmptyState, Field, IconButton, Notice, SectionHeading, StatusBadge } from '../ui/components';
 import Icon from '../ui/Icon';
 import { colors, ui } from '../ui/theme';
@@ -45,6 +46,7 @@ export default function OwnerDashboard() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [unlink, setUnlink] = useState(null);
+  const [socialOpen, setSocialOpen] = useState(false);
   function open(value) { setError(''); setDialog(value); }
   function close() { if (!saving) { setDialog(null); setPetMenu(null); setUnlink(null); setError(''); } }
   async function perform(action) {
@@ -62,10 +64,11 @@ export default function OwnerDashboard() {
     if (data.doctors.some(d => d.doctor_id === Number(doctorId))) { setError('This doctor is already linked.'); return; }
     perform(async token => { await api.post('/subscriptions/', { doctor_id: Number(doctorId) }, token); setDoctorId(''); });
   }
+  if (socialOpen) return <SocialProfileScreen onBack={() => setSocialOpen(false)} />;
   return <View style={ui.screen}>
     <FlatList data={data.pets} keyExtractor={pet => `${pet.id}-${reportRevision}`} refreshing={loading} onRefresh={refresh} contentContainerStyle={ui.page}
       ListHeaderComponent={<View style={ui.stack}>
-        <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 12 }]}><Brand small /><IconButton icon="user" label="Your account" onPress={() => open('account')} /></View>
+        <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 12 }]}><Brand small /><View style={ui.row}><Button title="Pet social" icon="camera" variant="ghost" onPress={() => setSocialOpen(true)} /><IconButton icon="user" label="Your account" onPress={() => open('account')} /></View></View>
         <Text style={ui.eyebrow}>YOUR PET’S RECOVERY COMPANION</Text>
         <Text style={ui.title}>Hello, {userProfile?.name?.split(' ')[0] || 'there'}.</Text>
         <Text style={ui.body}>A little care. Every day.</Text>
