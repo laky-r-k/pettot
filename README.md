@@ -1,6 +1,6 @@
 # PetTot
 
-PetTot is a mobile-first pet recovery checkup app built with **React Native and Expo**. Pet owners can record daily recovery checkups with notes, a pet face photo, an incision photo, and a short walking video. A FastAPI backend stores checkups and queues analysis for a background worker. Owners and subscribed doctors can review the resulting report and media through the app.
+PetTot is a mobile-first pet app built with **React Native and Expo**. Owners can record daily recovery checkups and share everyday pet photos through owner and pet social profiles. A FastAPI backend stores checkups and queues analysis for a background worker. Owners and subscribed doctors can review clinical reports, while signed-in PetTot users can browse social profiles and posts.
 
 PetTot is an experimental **veterinary decision-support** project. Its image signals and generated summaries have not been clinically validated and are not a diagnosis or a substitute for veterinary care. Walking videos are stored but are currently not analyzed by a video model. Missing media and skipped comparisons are reported explicitly.
 
@@ -20,6 +20,8 @@ PetTot is an experimental **veterinary decision-support** project. Its image sig
 5. The report and processing state can be read by authorized owners and subscribed doctors. A missing file is surfaced in the report; a present walking video is marked not analyzed.
 
 The analysis worker can run as a separate process locally. The Render demo configuration runs it in a daemon thread inside the API service.
+
+Social posts use their own database records and media routes. They are not sent to the clinical analysis worker or included in veterinary reports. Social posts and profile photos are visible to signed-in PetTot accounts in this first version.
 
 ## Requirements
 
@@ -95,6 +97,14 @@ python -m app.worker
 
 The API is at `http://localhost:8000`, interactive API docs are at `http://localhost:8000/docs`, and the health endpoint is `http://localhost:8000/health`. The worker and API must use the same database and storage settings. Keep both processes running while testing checkup processing.
 
+For an existing local database, apply the additive social-profile schema update once before starting the API:
+
+```bash
+python migrations/002_social_profiles.py
+```
+
+The Render Docker startup runs this migration before starting Uvicorn.
+
 ### 4. Run the Expo app and preview edits on mobile
 
 Open another terminal:
@@ -140,6 +150,14 @@ The API publishes the full request/response schemas at `/docs`. Common routes in
 | `GET` | `/analysis-jobs/{job_id}` | Read analysis job status |
 | `GET` | `/status-updates/{update_id}/report` | Read the generated report |
 | `GET` | `/media/{media_id}` | Read authorized private media |
+| `GET` / `PATCH` | `/social/me` | Read or update the signed-in owner's social profile |
+| `POST` | `/social/me/avatar` | Upload the owner's profile photo |
+| `GET` | `/social/users/{username}` | Read an owner profile, their pets, and posts |
+| `GET` / `PATCH` | `/social/pets/{pet_id}` | Read or update a pet's social profile |
+| `POST` | `/social/pets/{pet_id}/profile-photo` | Upload a pet profile photo |
+| `POST` / `GET` | `/social/pets/{pet_id}/posts` | Create a photo post or view the pet gallery |
+| `GET` | `/social/media/{media_id}` | Read a social post photo |
+| `DELETE` | `/social/posts/{post_id}` | Delete a post created by the signed-in owner |
 | `GET` | `/doctors/me/subscriptions/` | Doctor's subscribed owner/pet roster |
 | `POST` / `GET` / `DELETE` | `/subscriptions/...` | Manage owner-doctor subscriptions |
 

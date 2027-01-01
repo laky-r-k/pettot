@@ -16,13 +16,15 @@ NEW_COLUMNS = {
 
 
 def migrate():
+    # Create missing tables on fresh installations. create_all leaves existing
+    # tables alone, so the additive column migration below handles upgrades.
+    Base.metadata.create_all(bind=engine)
     with engine.begin() as connection:
         for table, columns in NEW_COLUMNS.items():
             existing = {column["name"] for column in inspect(connection).get_columns(table)}
             for column, sql_type in columns.items():
                 if column not in existing:
                     connection.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{column}" {sql_type}'))
-    Base.metadata.create_all(bind=engine, tables=[Base.metadata.tables["social_posts"], Base.metadata.tables["social_post_media"]])
     print("Social profile schema is ready.")
 
 

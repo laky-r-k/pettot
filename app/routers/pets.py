@@ -13,6 +13,7 @@ from app.core.security import get_current_user, require_role
 from app.models.db import Pet, Subscription, User
 from app.schemas.api import PetCreate, PetResponse
 from app.services.pet_service import get_pet_for_user
+from app.services.media_service import delete_media_file
 
 router = APIRouter(prefix="/pets", tags=["Pets"])
 
@@ -86,6 +87,9 @@ def delete_pet(
     db: Session = Depends(get_db),
 ):
     pet = get_pet_for_user(pet_id, current_user, db, owner_only=True)
+    profile_photo_path = pet.profile_photo_path
     db.delete(pet)
     db.commit()
+    if profile_photo_path:
+        delete_media_file(profile_photo_path)
     return {"message": "Pet deleted successfully"}

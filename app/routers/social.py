@@ -200,6 +200,22 @@ def get_pet_social_profile(
     }
 
 
+@router.get("/pets/{pet_id}/posts")
+def list_pet_posts(
+    pet_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    pet = db.query(Pet).filter(Pet.id == pet_id).first()
+    if not pet:
+        raise HTTPException(status_code=404, detail="Pet not found")
+    posts = (
+        db.query(SocialPost).filter(SocialPost.pet_id == pet_id)
+        .order_by(SocialPost.created_at.desc(), SocialPost.id.desc()).all()
+    )
+    return [_post_payload(post) for post in posts]
+
+
 @router.get("/users/{username}")
 def get_owner_social_profile(
     username: str,
