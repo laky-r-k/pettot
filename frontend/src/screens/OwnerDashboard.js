@@ -68,7 +68,7 @@ export default function OwnerDashboard() {
   return <View style={ui.screen}>
     <FlatList data={data.pets} keyExtractor={pet => `${pet.id}-${reportRevision}`} refreshing={loading} onRefresh={refresh} contentContainerStyle={ui.page}
       ListHeaderComponent={<View style={ui.stack}>
-        <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 12 }]}><Brand small /><View style={ui.row}><Button title="Pet social" icon="camera" variant="ghost" onPress={() => setSocialOpen(true)} /><IconButton icon="user" label="Your account" onPress={() => open('account')} /></View></View>
+        <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 12 }]}><Brand small /><View style={ui.row}><Button title="Profile" icon="user" variant="ghost" onPress={() => setSocialOpen(true)} /><IconButton icon="user" label="Your account" onPress={() => open('account')} /></View></View>
         <Text style={ui.eyebrow}>YOUR PET’S RECOVERY COMPANION</Text>
         <Text style={ui.title}>Hello, {userProfile?.name?.split(' ')[0] || 'there'}.</Text>
         <Text style={ui.body}>A little care. Every day.</Text>
