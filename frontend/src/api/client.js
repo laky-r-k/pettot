@@ -66,6 +66,7 @@ export async function apiRequest(endpoint, { method = "GET", body = null, token 
 export const api = {
   get: (endpoint, token) => apiRequest(endpoint, { method: "GET", token }),
   post: (endpoint, body, token) => apiRequest(endpoint, { method: "POST", body, token }),
+  patch: (endpoint, body, token) => apiRequest(endpoint, { method: "PATCH", body, token }),
   put: (endpoint, body, token) => apiRequest(endpoint, { method: "PUT", body, token }),
   delete: (endpoint, token) => apiRequest(endpoint, { method: "DELETE", token }),
 };

@@ -19,7 +19,7 @@ from app.schemas.api import UserResponse
 # Import models so SQLAlchemy registers them with Base before create_all
 import app.models.db  # noqa: F401
 
-from app.routers import users, pets, subscriptions, doctors, status_updates, media
+from app.routers import users, pets, subscriptions, doctors, status_updates, media, social
 
 # Ensure tables exist (create_all is idempotent — safe to run on every startup)
 Base.metadata.create_all(bind=engine)
@@ -82,3 +82,4 @@ app.include_router(subscriptions.router)
 app.include_router(doctors.router)
 app.include_router(status_updates.router)
 app.include_router(media.router)
+app.include_router(social.router)

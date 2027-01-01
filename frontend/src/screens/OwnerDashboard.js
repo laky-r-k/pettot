@@ -1,773 +1,118 @@
-// frontend/src/screens/OwnerDashboard.js
-import React, { useState, useEffect } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  FlatList,
-  StyleSheet,
-  ActivityIndicator,
-  Modal,
-  Alert,
-  Platform,
-} from "react-native";
-import { useAuth } from "../context/AuthContext";
-import { api } from "../api/client";
-import UploadStatusUpdateModal from "../components/UploadStatusUpdateModal";
-import StatusUpdatesTimelineModal from "../components/StatusUpdatesTimelineModal";
+import React, { useCallback, useState } from 'react';
+import { View, Text, FlatList, ScrollView, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../api/client';
+import useResource from '../hooks/useResource';
+import AppModal from '../components/AppModal';
+import UploadStatusUpdateModal from '../components/UploadStatusUpdateModal';
+import StatusUpdatesTimelineModal from '../components/StatusUpdatesTimelineModal';
+import SocialProfileScreen from './SocialProfileScreen';
+import { Avatar, Brand, Button, EmptyState, Field, IconButton, Notice, SectionHeading, StatusBadge } from '../ui/components';
+import Icon from '../ui/Icon';
+import { colors, ui } from '../ui/theme';
+
+function PetCard({ pet, onCheckup, onReports, onMenu }) {
+  const { getIdToken } = useAuth();
+  const load = useCallback(async () => api.get(`/pets/${pet.id}/status-updates/`, await getIdToken()), [getIdToken, pet.id]);
+  const { data: updates, loading, error } = useResource(load, []);
+  const latest = updates[0];
+  return <View style={ui.card}>
+    <View style={ui.row}><Avatar pet size={60} /><View style={ui.grow}><Text style={ui.heading}>{pet.name}</Text><Text style={ui.body}>{pet.species} · {pet.age} {pet.age === 1 ? 'year' : 'years'} old</Text></View><IconButton icon="more" label={`Options for ${pet.name}`} onPress={onMenu} /></View>
+    <View style={ui.divider} />
+    <View style={ui.wrap}><View style={[ui.grow, { flexBasis: 120 }]}><Text style={ui.small}>LATEST CHECKUP</Text><Text style={styles.latest}>{loading ? 'Loading…' : error ? 'Status unavailable' : latest ? `Day ${latest.day_number} · ${latest.update_date}` : 'Ready when you are'}</Text></View>{!loading && !error ? <StatusBadge status={latest?.processing_status} /> : null}</View>
+    <Button title="Daily checkup" icon="plus" onPress={onCheckup} />
+    <Button title="View reports" icon="file" variant="ghost" onPress={onReports} />
+  </View>;
+}
 
 export default function OwnerDashboard() {
   const { userProfile, logout, getIdToken } = useAuth();
-  const [pets, setPets] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [modalVisible, setModalVisible] = useState(false);
-  const [subModalVisible, setSubModalVisible] = useState(false);
-
-  // Linked Doctors State (Option B: Multi-Doctor support)
-  const [myDoctors, setMyDoctors] = useState([]);
-  const [loadingDoctors, setLoadingDoctors] = useState(false);
-
-  // Status Update & Timeline State
-  const [selectedPetForUpload, setSelectedPetForUpload] = useState(null);
-  const [selectedPetForTimeline, setSelectedPetForTimeline] = useState(null);
-
-  // New Pet Form State
-  const [name, setName] = useState("");
-  const [species, setSpecies] = useState("Dog");
-  const [age, setAge] = useState("");
-  const [isAdopted, setIsAdopted] = useState(false);
+  const load = useCallback(async () => {
+    const token = await getIdToken();
+    const [pets, doctors] = await Promise.all([api.get('/pets/', token), api.get('/subscriptions/me/', token)]);
+    return { pets, doctors };
+  }, [getIdToken]);
+  const { data, loading, error: loadError, refresh } = useResource(load, { pets: [], doctors: [] });
+  const [dialog, setDialog] = useState(null);
+  const [petMenu, setPetMenu] = useState(null);
+  const [checkup, setCheckup] = useState(null);
+  const [timeline, setTimeline] = useState(null);
+  const [reportRevision, setReportRevision] = useState(0);
+  const [name, setName] = useState('');
+  const [species, setSpecies] = useState('Dog');
+  const [age, setAge] = useState('');
+  const [adopted, setAdopted] = useState(false);
+  const [doctorId, setDoctorId] = useState('');
+  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-
-  // Subscribe Doctor State
-  const [doctorId, setDoctorId] = useState("");
-  const [subscribing, setSubscribing] = useState(false);
-
-  async function loadPets() {
-    setLoading(true);
-    try {
-      const token = await getIdToken();
-      const data = await api.get("/pets/", token);
-      setPets(data || []);
-    } catch (err) {
-      console.error("Failed to load pets:", err);
-    } finally {
-      setLoading(false);
-    }
+  const [unlink, setUnlink] = useState(null);
+  const [socialOpen, setSocialOpen] = useState(false);
+  function open(value) { setError(''); setDialog(value); }
+  function close() { if (!saving) { setDialog(null); setPetMenu(null); setUnlink(null); setError(''); } }
+  async function perform(action) {
+    setSaving(true); setError('');
+    try { await action(await getIdToken()); setDialog(null); setPetMenu(null); setUnlink(null); refresh(); }
+    catch (err) { setError(err.message); }
+    finally { setSaving(false); }
   }
-
-  async function loadMyDoctors() {
-    setLoadingDoctors(true);
-    try {
-      const token = await getIdToken();
-      const data = await api.get("/subscriptions/me/", token);
-      setMyDoctors(data || []);
-    } catch (err) {
-      console.error("Failed to load linked doctors:", err);
-    } finally {
-      setLoadingDoctors(false);
-    }
+  function addPet() {
+    if (!name.trim() || !/^\d+$/.test(age.trim())) { setError('Enter a name and age in whole years.'); return; }
+    perform(async token => { await api.post('/pets/', { name: name.trim(), species, age: Number(age), is_adopted: adopted }, token); setName(''); setAge(''); setAdopted(false); });
   }
-
-  useEffect(() => {
-    loadPets();
-    loadMyDoctors();
-  }, []);
-
-  async function handleAddPet() {
-    if (!name.trim() || !age.trim()) {
-      alertMsg("Validation Error", "Please fill in pet name and age.");
-      return;
-    }
-    setSaving(true);
-    try {
-      const token = await getIdToken();
-      await api.post("/pets/", {
-        name: name.trim(),
-        species: species.trim(),
-        age: parseInt(age.trim(), 10) || 1,
-        is_adopted: isAdopted,
-      }, token);
-
-      setName("");
-      setAge("");
-      setModalVisible(false);
-      await loadPets();
-      alertMsg("Success", "Pet registered successfully!");
-    } catch (err) {
-      alertMsg("Error", err.message || "Failed to add pet");
-    } finally {
-      setSaving(false);
-    }
+  function linkDoctor() {
+    if (!/^\d+$/.test(doctorId) || Number(doctorId) < 1) { setError('Enter the numeric ID shared by your doctor.'); return; }
+    if (data.doctors.some(d => d.doctor_id === Number(doctorId))) { setError('This doctor is already linked.'); return; }
+    perform(async token => { await api.post('/subscriptions/', { doctor_id: Number(doctorId) }, token); setDoctorId(''); });
   }
-
-  async function handleDeletePet(petId) {
-    try {
-      const token = await getIdToken();
-      await api.delete(`/pets/${petId}`, token);
-      await loadPets();
-    } catch (err) {
-      alertMsg("Error", err.message || "Failed to delete pet");
-    }
-  }
-
-  async function handleSubscribeDoctor() {
-    const docIdNum = parseInt(doctorId.trim(), 10);
-    if (!docIdNum) {
-      alertMsg("Validation Error", "Please enter a valid numeric Doctor ID.");
-      return;
-    }
-
-    // Client-side duplicate check
-    if (myDoctors.some((d) => d.doctor_id === docIdNum)) {
-      alertMsg("Already Subscribed", "You are already linked with this veterinarian.");
-      return;
-    }
-
-    setSubscribing(true);
-    try {
-      const token = await getIdToken();
-      await api.post("/subscriptions/", {
-        doctor_id: docIdNum,
-      }, token);
-      setDoctorId("");
-      setSubModalVisible(false);
-      await loadMyDoctors();
-      alertMsg("Subscribed!", "Successfully shared your pet medical records with the veterinarian.");
-    } catch (err) {
-      alertMsg("Subscription Error", err.message || "Could not subscribe to doctor.");
-    } finally {
-      setSubscribing(false);
-    }
-  }
-
-  async function handleUnsubscribe(subscriptionId, doctorName) {
-    try {
-      const token = await getIdToken();
-      await api.delete(`/subscriptions/${subscriptionId}`, token);
-      await loadMyDoctors();
-      alertMsg("Unsubscribed", `Successfully unlinked from ${doctorName}.`);
-    } catch (err) {
-      alertMsg("Error", err.message || "Failed to unsubscribe.");
-    }
-  }
-
-  function alertMsg(title, message) {
-    if (Platform.OS === "web") {
-      window.alert(`${title}: ${message}`);
-    } else {
-      Alert.alert(title, message);
-    }
-  }
-
-  return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>Welcome, {userProfile?.name} 🐾</Text>
-          <Text style={styles.roleBadge}>Pet Owner Account</Text>
-        </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
-          <Text style={styles.logoutText}>Logout</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Action Buttons */}
-      <View style={styles.actionBar}>
-        <TouchableOpacity
-          style={styles.actionBtnPrimary}
-          onPress={() => setModalVisible(true)}
-        >
-          <Text style={styles.actionBtnText}>+ Register New Pet</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.actionBtnSecondary}
-          onPress={() => setSubModalVisible(true)}
-        >
-          <Text style={styles.actionBtnSecondaryText}>🩺 Link with Doctor</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Main Content Area */}
-      <View style={styles.listContainer}>
-        {/* Linked Doctors Section */}
-        <View style={styles.doctorsSection}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>
-              🩺 Linked Veterinarians ({myDoctors.length})
-            </Text>
-            {loadingDoctors ? <ActivityIndicator size="small" color="#60a5fa" /> : null}
-          </View>
-
-          {myDoctors.length === 0 ? (
-            <View style={styles.noDoctorsCard}>
-              <Text style={styles.noDoctorsText}>
-                No veterinarian linked yet. Tap "+ Link with Doctor" to allow your vet to review daily recovery photos and videos.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.doctorGrid}>
-              {myDoctors.map((doc) => (
-                <View key={doc.subscription_id} style={styles.doctorBadgeCard}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.doctorBadgeName}>Dr. {doc.doctor_name}</Text>
-                    <Text style={styles.doctorBadgeMeta}>
-                      License: {doc.license_number || "Verified Vet"} • ID #{doc.doctor_id}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.unlinkBtn}
-                    onPress={() => handleUnsubscribe(doc.subscription_id, doc.doctor_name)}
-                  >
-                    <Text style={styles.unlinkBtnText}>Unlink</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-
-        {/* Pet List Section */}
-        <Text style={[styles.sectionTitle, { marginTop: 20 }]}>
-          My Registered Pets ({pets.length})
-        </Text>
-
-        {loading ? (
-          <ActivityIndicator color="#60a5fa" size="large" style={{ marginTop: 40 }} />
-        ) : pets.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyIcon}>🐶🐱</Text>
-            <Text style={styles.emptyTitle}>No pets registered yet</Text>
-            <Text style={styles.emptySub}>
-              Tap the button above to register your first pet profile!
-            </Text>
-          </View>
-        ) : (
-          <FlatList
-            data={pets}
-            keyExtractor={(item) => item.id.toString()}
-            contentContainerStyle={{ paddingBottom: 40 }}
-            renderItem={({ item }) => (
-              <View style={styles.petCard}>
-                <View style={styles.petTopRow}>
-                  <View style={styles.petInfo}>
-                    <Text style={styles.petName}>
-                      {item.name} {item.species === "Cat" ? "🐱" : "🐶"}
-                    </Text>
-                    <Text style={styles.petMeta}>
-                      Species: <Text style={styles.metaVal}>{item.species}</Text> • Age: <Text style={styles.metaVal}>{item.age} yrs</Text>
-                    </Text>
-                    {item.is_adopted ? (
-                      <Text style={styles.adoptedBadge}>❤️ Rescued / Adopted</Text>
-                    ) : null}
-                  </View>
-                  <TouchableOpacity
-                    style={styles.deleteBtn}
-                    onPress={() => handleDeletePet(item.id)}
-                  >
-                    <Text style={styles.deleteBtnText}>Remove</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Daily Recovery Actions */}
-                <View style={styles.recoveryActionsRow}>
-                  <TouchableOpacity
-                    style={styles.checkInBtn}
-                    onPress={() => setSelectedPetForUpload(item)}
-                  >
-                    <Text style={styles.checkInBtnText}>📸 + Daily Check-In</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.historyBtn}
-                    onPress={() => setSelectedPetForTimeline(item)}
-                  >
-                    <Text style={styles.historyBtnText}>📜 Recovery Timeline</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-          />
-        )}
-      </View>
-
-      {/* Modal: Add Pet */}
-      <Modal visible={modalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Register Pet 🐾</Text>
-
-            <Text style={styles.inputLabel}>Pet Name</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. Luna"
-              placeholderTextColor="#9ca3af"
-              value={name}
-              onChangeText={setName}
-            />
-
-            <Text style={styles.inputLabel}>Species</Text>
-            <View style={styles.speciesRow}>
-              {["Dog", "Cat", "Other"].map((sp) => (
-                <TouchableOpacity
-                  key={sp}
-                  style={[styles.speciesBtn, species === sp && styles.speciesBtnActive]}
-                  onPress={() => setSpecies(sp)}
-                >
-                  <Text style={[styles.speciesBtnText, species === sp && styles.speciesBtnTextActive]}>
-                    {sp}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.inputLabel}>Age (years)</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. 3"
-              placeholderTextColor="#9ca3af"
-              value={age}
-              onChangeText={setAge}
-              keyboardType="numeric"
-            />
-
-            <TouchableOpacity
-              style={styles.adoptedToggle}
-              onPress={() => setIsAdopted(!isAdopted)}
-            >
-              <Text style={styles.adoptedToggleText}>
-                {isAdopted ? "✅ Adopted / Rescue Pet" : "⬜ Adopted / Rescue Pet"}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setModalVisible(false)}
-              >
-                <Text style={styles.cancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.saveBtn}
-                onPress={handleAddPet}
-                disabled={saving}
-              >
-                {saving ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.saveText}>Save Pet</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Modal: Subscribe Doctor */}
-      <Modal visible={subModalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Link Veterinary Doctor 🩺</Text>
-            <Text style={styles.modalSubtitle}>
-              Give your licensed veterinarian access to view your pets for clinical monitoring. You can link multiple specialist veterinarians.
-            </Text>
-
-            <Text style={styles.inputLabel}>Doctor ID</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="e.g. 2"
-              placeholderTextColor="#9ca3af"
-              value={doctorId}
-              onChangeText={setDoctorId}
-              keyboardType="numeric"
-            />
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={() => setSubModalVisible(false)}
-              >
-                <Text style={styles.cancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.saveBtn}
-                onPress={handleSubscribeDoctor}
-                disabled={subscribing}
-              >
-                {subscribing ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.saveText}>Subscribe</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Modal: Upload Daily Status Update */}
-      {selectedPetForUpload ? (
-        <UploadStatusUpdateModal
-          visible={!!selectedPetForUpload}
-          pet={selectedPetForUpload}
-          onClose={() => setSelectedPetForUpload(null)}
-          onSuccess={() => {}}
-        />
-      ) : null}
-
-      {/* Modal: Status Updates Timeline */}
-      {selectedPetForTimeline ? (
-        <StatusUpdatesTimelineModal
-          visible={!!selectedPetForTimeline}
-          pet={selectedPetForTimeline}
-          onClose={() => setSelectedPetForTimeline(null)}
-        />
-      ) : null}
-    </View>
-  );
+  if (socialOpen) return <SocialProfileScreen onBack={() => setSocialOpen(false)} />;
+  return <View style={ui.screen}>
+    <FlatList data={data.pets} keyExtractor={pet => `${pet.id}-${reportRevision}`} refreshing={loading} onRefresh={refresh} contentContainerStyle={ui.page}
+      ListHeaderComponent={<View style={ui.stack}>
+        <View style={[ui.row, { justifyContent: 'space-between', marginBottom: 12 }]}><Brand small /><View style={ui.row}><Button title="Profile" icon="user" variant="ghost" onPress={() => setSocialOpen(true)} /><IconButton icon="user" label="Your account" onPress={() => open('account')} /></View></View>
+        <Text style={ui.eyebrow}>YOUR PET’S RECOVERY COMPANION</Text>
+        <Text style={ui.title}>Hello, {userProfile?.name?.split(' ')[0] || 'there'}.</Text>
+        <Text style={ui.body}>A little care. Every day.</Text>
+        <View style={styles.hero}><View style={styles.heroText}><Text style={styles.heroTitle}>Small check-ins.{ '\n' }A clearer picture.</Text><Text style={styles.heroBody}>Keep daily observations together for you and your vet.</Text></View><View style={styles.heroPaw}><Icon name="paw" size={62} color="#C8DDC6" /></View></View>
+        {loadError ? <><Notice error>{loadError}</Notice><Button title="Try again" icon="refresh" variant="secondary" onPress={refresh} /></> : null}
+        <SectionHeading title="Your pets" detail={`${data.pets.length} ${data.pets.length === 1 ? 'companion' : 'companions'}`} action={<Button title="Add pet" icon="plus" variant="ghost" onPress={() => open('add')} />} />
+      </View>}
+      ListEmptyComponent={loading ? <ActivityIndicator color={colors.primary} style={{ padding: 32 }} /> : !loadError ? <EmptyState title="Meet your first companion" message="Add your pet to start keeping daily recovery notes and photos together."><Button title="Add your pet" icon="plus" onPress={() => open('add')} /></EmptyState> : null}
+      renderItem={({ item }) => <PetCard pet={item} onCheckup={() => setCheckup(item)} onReports={() => setTimeline(item)} onMenu={() => { setPetMenu(item); open('pet'); }} />}
+      ListFooterComponent={<View style={[ui.stack, { marginTop: 8 }]}>
+        <SectionHeading title="Your care team" action={<Button title="Link doctor" icon="link" variant="ghost" onPress={() => open('doctor')} />} />
+        {data.doctors.length ? data.doctors.map(doctor => <View key={doctor.subscription_id} style={ui.card}><View style={ui.row}><Avatar name={doctor.doctor_name} /><View style={ui.grow}><Text style={styles.doctorName}>Dr. {doctor.doctor_name}</Text><Text style={ui.small}>{doctor.license_number ? `License ${doctor.license_number}` : `Doctor ID ${doctor.doctor_id}`}</Text></View><IconButton icon="more" label={`Options for Dr. ${doctor.doctor_name}`} onPress={() => { setUnlink(doctor); open('unlink'); }} /></View></View>) : <View style={ui.card}><View style={ui.row}><Icon name="medical" /><Text style={styles.doctorName}>Care is better together</Text></View><Text style={ui.body}>Link a doctor using their ID to share your pets’ checkups and reports.</Text></View>}
+        <Text style={[ui.small, { textAlign: 'center', marginTop: 12 }]}>Made for the ones who mean everything.</Text>
+      </View>}
+    />
+    <AppModal visible={!!dialog} onClose={close}>
+      <ScrollView style={ui.modalCard} contentContainerStyle={ui.modalBody} keyboardShouldPersistTaps="handled">
+        <View style={ui.row}><Text style={[ui.heading, ui.grow]}>{({ add: 'A new companion', doctor: 'Link your doctor', account: 'Your account', pet: petMenu?.name, remove: 'Remove this pet?', unlink: 'Unlink this doctor?' })[dialog]}</Text><IconButton icon="close" label="Close dialog" onPress={close} disabled={saving} /></View>
+        {error ? <Notice error>{error}</Notice> : null}
+        {dialog === 'add' ? <>
+          <Field label="Pet name" placeholder="e.g. Luna" value={name} onChangeText={setName} />
+          <Text style={styles.label}>Species</Text><View style={ui.wrap}>{['Dog', 'Cat', 'Other'].map(value => <Button key={value} title={value} variant={species === value ? 'primary' : 'secondary'} onPress={() => setSpecies(value)} />)}</View>
+          <Field label="Age in years" placeholder="e.g. 3" value={age} onChangeText={setAge} keyboardType="number-pad" />
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: adopted }} onPress={() => setAdopted(!adopted)} style={[ui.row, { minHeight: 44 }]}><View style={[styles.checkbox, adopted && { backgroundColor: colors.primary }]}>{adopted ? <Icon name="check" color="white" size={16} /> : null}</View><Text style={ui.body}>Adopted or rescued</Text></Pressable>
+          <Button title="Add pet" icon="plus" loading={saving} onPress={addPet} />
+        </> : null}
+        {dialog === 'doctor' ? <><Text style={ui.body}>Ask your veterinarian for their PetTot ID. Linking gives them access to your pets’ checkups and media.</Text><Field label="Doctor ID" placeholder="e.g. 12" value={doctorId} onChangeText={setDoctorId} keyboardType="number-pad" /><Button title="Link doctor" icon="link" loading={saving} onPress={linkDoctor} /></> : null}
+        {dialog === 'account' ? <><Avatar name={userProfile?.name} /><Text style={ui.heading}>{userProfile?.name}</Text><Text style={ui.body}>{userProfile?.email}</Text><Text style={ui.small}>Pet owner account</Text><Button title="Sign out" variant="secondary" icon="logout" onPress={logout} /></> : null}
+        {dialog === 'pet' ? <><Button title="View reports" icon="file" variant="secondary" onPress={() => { setTimeline(petMenu); close(); }} /><Button title="Remove pet" icon="trash" variant="danger" onPress={() => open('remove')} /></> : null}
+        {dialog === 'remove' ? <><Text style={ui.body}>Remove {petMenu?.name} and their recovery history? This cannot be undone.</Text><Button title="Keep pet" variant="secondary" onPress={close} disabled={saving} /><Button title="Remove pet" icon="trash" variant="danger" loading={saving} onPress={() => perform(token => api.delete(`/pets/${petMenu.id}`, token))} /></> : null}
+        {dialog === 'unlink' ? <><Text style={ui.body}>Dr. {unlink?.doctor_name} will no longer have access to your pets’ records through this link.</Text><Button title="Keep doctor linked" variant="secondary" onPress={close} disabled={saving} /><Button title="Unlink doctor" variant="danger" loading={saving} onPress={() => perform(token => api.delete(`/subscriptions/${unlink.subscription_id}`, token))} /></> : null}
+      </ScrollView>
+    </AppModal>
+    {checkup ? <UploadStatusUpdateModal visible pet={checkup} onClose={() => setCheckup(null)} onSuccess={() => setReportRevision(value => value + 1)} /> : null}
+    {timeline ? <StatusUpdatesTimelineModal visible pet={timeline} onClose={() => { setTimeline(null); setReportRevision(value => value + 1); }} /> : null}
+  </View>;
 }
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#0b0f19",
-    padding: 24,
-  },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
-  },
-  greeting: {
-    fontSize: 22,
-    fontWeight: "bold",
-    color: "#fff",
-  },
-  roleBadge: {
-    fontSize: 13,
-    color: "#60a5fa",
-    marginTop: 4,
-    fontWeight: "500",
-  },
-  logoutBtn: {
-    backgroundColor: "rgba(239, 68, 68, 0.15)",
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.3)",
-  },
-  logoutText: {
-    color: "#f87171",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  actionBar: {
-    flexDirection: "row",
-    gap: 12,
-    marginVertical: 20,
-  },
-  actionBtnPrimary: {
-    backgroundColor: "#2563eb",
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: 10,
-  },
-  actionBtnText: {
-    color: "#fff",
-    fontWeight: "600",
-    fontSize: 14,
-  },
-  actionBtnSecondary: {
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: 10,
-  },
-  actionBtnSecondaryText: {
-    color: "#e5e7eb",
-    fontWeight: "600",
-    fontSize: 14,
-  },
-  listContainer: {
-    flex: 1,
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#e5e7eb",
-    marginBottom: 10,
-  },
-  sectionHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  doctorsSection: {
-    backgroundColor: "rgba(255, 255, 255, 0.02)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.06)",
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 6,
-  },
-  noDoctorsCard: {
-    paddingVertical: 10,
-  },
-  noDoctorsText: {
-    fontSize: 13,
-    color: "#9ca3af",
-    lineHeight: 18,
-  },
-  doctorGrid: {
-    gap: 10,
-    marginTop: 6,
-  },
-  doctorBadgeCard: {
-    backgroundColor: "rgba(59, 130, 246, 0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(59, 130, 246, 0.25)",
-    borderRadius: 10,
-    padding: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  doctorBadgeName: {
-    color: "#fff",
-    fontSize: 15,
-    fontWeight: "bold",
-  },
-  doctorBadgeMeta: {
-    color: "#9ca3af",
-    fontSize: 12,
-    marginTop: 2,
-  },
-  unlinkBtn: {
-    backgroundColor: "rgba(239, 68, 68, 0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.3)",
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  unlinkBtnText: {
-    color: "#f87171",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  emptyCard: {
-    backgroundColor: "#161e2e",
-    borderRadius: 16,
-    padding: 40,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.06)",
-  },
-  emptyIcon: {
-    fontSize: 48,
-    marginBottom: 12,
-  },
-  emptyTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#fff",
-    marginBottom: 6,
-  },
-  emptySub: {
-    fontSize: 14,
-    color: "#9ca3af",
-    textAlign: "center",
-  },
-  petCard: {
-    backgroundColor: "#161e2e",
-    borderRadius: 14,
-    padding: 18,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.06)",
-  },
-  petTopRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  petInfo: {
-    flex: 1,
-  },
-  petName: {
-    fontSize: 17,
-    fontWeight: "bold",
-    color: "#fff",
-    marginBottom: 4,
-  },
-  petMeta: {
-    fontSize: 13,
-    color: "#9ca3af",
-  },
-  metaVal: {
-    color: "#e5e7eb",
-    fontWeight: "500",
-  },
-  adoptedBadge: {
-    fontSize: 12,
-    color: "#34d399",
-    marginTop: 6,
-    fontWeight: "600",
-  },
-  deleteBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    backgroundColor: "rgba(239, 68, 68, 0.12)",
-    borderRadius: 6,
-  },
-  deleteBtnText: {
-    color: "#f87171",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  recoveryActionsRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.05)",
-    paddingTop: 12,
-  },
-  checkInBtn: {
-    backgroundColor: "rgba(37, 99, 235, 0.15)",
-    borderWidth: 1,
-    borderColor: "#3b82f6",
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-  },
-  checkInBtnText: {
-    color: "#60a5fa",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  historyBtn: {
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.1)",
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-  },
-  historyBtnText: {
-    color: "#e5e7eb",
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.75)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  modalContent: {
-    backgroundColor: "#161e2e",
-    borderRadius: 18,
-    padding: 26,
-    width: "100%",
-    maxWidth: 420,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.1)",
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#fff",
-    marginBottom: 16,
-  },
-  modalSubtitle: {
-    fontSize: 13,
-    color: "#9ca3af",
-    marginBottom: 16,
-    lineHeight: 18,
-  },
-  inputLabel: {
-    fontSize: 13,
-    color: "#e5e7eb",
-    fontWeight: "600",
-    marginBottom: 6,
-  },
-  modalInput: {
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
-    borderRadius: 10,
-    padding: 12,
-    color: "#fff",
-    fontSize: 15,
-    marginBottom: 14,
-  },
-  speciesRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 14,
-  },
-  speciesBtn: {
-    flex: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.1)",
-    borderRadius: 8,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  speciesBtnActive: {
-    borderColor: "#3b82f6",
-    backgroundColor: "rgba(59, 130, 246, 0.2)",
-  },
-  speciesBtnText: {
-    color: "#9ca3af",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  speciesBtnTextActive: {
-    color: "#60a5fa",
-  },
-  adoptedToggle: {
-    marginVertical: 8,
-  },
-  adoptedToggleText: {
-    color: "#e5e7eb",
-    fontSize: 14,
-  },
-  modalActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 12,
-    marginTop: 20,
-  },
-  cancelBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-  },
-  cancelText: {
-    color: "#9ca3af",
-    fontSize: 14,
-  },
-  saveBtn: {
-    backgroundColor: "#2563eb",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-  },
-  saveText: {
-    color: "#fff",
-    fontWeight: "bold",
-    fontSize: 14,
-  },
+  hero: { backgroundColor: colors.primaryDark, borderRadius: 24, padding: 22, marginVertical: 12, flexDirection: 'row', alignItems: 'center', overflow: 'hidden', gap: 12 },
+  heroText: { flex: 1, minWidth: 0 }, heroTitle: { color: colors.white, fontSize: 23, lineHeight: 29, fontWeight: '600', letterSpacing: -0.5 },
+  heroBody: { color: '#D6E7DF', fontSize: 13, lineHeight: 20, marginTop: 10 },
+  heroPaw: { backgroundColor: '#235C4E', width: 78, height: 98, borderRadius: 44, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '12deg' }] },
+  latest: { color: colors.ink, fontSize: 13, lineHeight: 20, marginTop: 4 },
+  doctorName: { color: colors.ink, fontSize: 16, fontWeight: '600', flexShrink: 1 },
+  label: { color: colors.ink, fontWeight: '600', fontSize: 13 },
+  checkbox: { width: 24, height: 24, borderRadius: 7, borderWidth: 1, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
 });

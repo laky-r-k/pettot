@@ -3,13 +3,13 @@ import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
-  Modal,
   FlatList,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
   Platform,
 } from "react-native";
+import AppModal from "./AppModal";
 import { useAuth } from "../context/AuthContext";
 import { api, API_BASE_URL } from "../api/client";
 
@@ -79,131 +79,123 @@ export default function StatusUpdatesTimelineModal({ visible, pet, onClose }) {
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
-      <View style={styles.overlay}>
-        <View style={styles.content}>
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.title}>Recovery Timeline 📜</Text>
-              <Text style={styles.subtitle}>
-                Pet: <Text style={styles.petName}>{pet?.name}</Text> • {updates.length} daily check-ins
-              </Text>
-            </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-              <Text style={styles.closeText}>✕</Text>
-            </TouchableOpacity>
+    <AppModal visible={visible} onClose={onClose}>
+      <View style={styles.content}>
+        <View style={styles.header}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.title}>Recovery Timeline 📜</Text>
+            <Text style={styles.subtitle}>
+              Pet: <Text style={styles.petName}>{pet?.name}</Text> • {updates.length} daily check-ins
+            </Text>
           </View>
+          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <Text style={styles.closeText}>✕</Text>
+          </TouchableOpacity>
+        </View>
 
-          {loading ? (
-            <ActivityIndicator color="#60a5fa" size="large" style={{ marginVertical: 40 }} />
-          ) : updates.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>🗓️</Text>
-              <Text style={styles.emptyTitle}>No daily check-ins yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Upload daily photos of face, incision, and walking video to track recovery!
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={updates}
-              keyExtractor={(item) => item.id.toString()}
-              contentContainerStyle={styles.list}
-              renderItem={({ item }) => (
-                <View style={styles.updateCard}>
-                  <View style={styles.cardHeader}>
-                    <View style={styles.dayBadge}>
-                      <Text style={styles.dayBadgeText}>Day {item.day_number}</Text>
-                    </View>
-                    <Text style={styles.dateText}>{item.update_date}</Text>
-                    <View style={styles.statusPill}>
-                      <Text style={styles.statusPillText}>
-                        {item.processing_status === "completed"
-                          ? "✅ Report ready"
-                          : item.processing_status === "failed"
-                          ? "⚠️ Analysis failed"
-                          : item.processing_status === "processing"
-                          ? "🔄 Processing"
-                          : "⏳ Queued"}
-                      </Text>
-                    </View>
+        {loading ? (
+          <ActivityIndicator color="#60a5fa" size="large" style={{ marginVertical: 40 }} />
+        ) : updates.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyIcon}>🗓️</Text>
+            <Text style={styles.emptyTitle}>No daily check-ins yet</Text>
+            <Text style={styles.emptySubtitle}>
+              Upload daily photos of face, incision, and walking video to track recovery!
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={updates}
+            keyExtractor={(item) => item.id.toString()}
+            contentContainerStyle={styles.list}
+            renderItem={({ item }) => (
+              <View style={styles.updateCard}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.dayBadge}>
+                    <Text style={styles.dayBadgeText}>Day {item.day_number}</Text>
                   </View>
-
-                  {item.processing_status === "completed" && item.analysis_results ? (
-                    <View style={styles.reportBox}>
-                      <Text style={styles.reportTitle}>Checkup summary</Text>
-                      <Text style={styles.notesText}>
-                        {(() => {
-                          try {
-                            return JSON.parse(item.analysis_results)?.report?.summary ||
-                              "Report is ready for review.";
-                          } catch (_) {
-                            return "Report is ready for review.";
-                          }
-                        })()}
-                      </Text>
-                      <Text style={styles.reportDisclaimer}>Decision support for veterinary review</Text>
-                    </View>
-                  ) : null}
-
-                  {item.notes ? (
-                    <Text style={styles.notesText}>"{item.notes}"</Text>
-                  ) : null}
-
-                  <Text style={styles.mediaHeading}>Attached Secure Medical Media:</Text>
-                  <View style={styles.mediaGrid}>
-                    {item.media_files?.map((media) => (
-                      <TouchableOpacity
-                        key={media.id}
-                        style={styles.mediaItem}
-                        onPress={() => handleOpenMedia(media.id, media.original_filename)}
-                      >
-                        <Text style={styles.mediaTypeIcon}>
-                          {media.media_type === "face_image"
-                            ? "📸 Face"
-                            : media.media_type === "incision_image"
-                            ? "🩹 Incision"
-                            : "🎥 Walk Video"}
-                        </Text>
-                        <Text style={styles.mediaFilename} numberOfLines={1}>
-                          {media.original_filename}
-                        </Text>
-                        {media.duration_seconds ? (
-                          <Text style={styles.durationTag}>{media.duration_seconds}s</Text>
-                        ) : null}
-                      </TouchableOpacity>
-                    ))}
+                  <Text style={styles.dateText}>{item.update_date}</Text>
+                  <View style={styles.statusPill}>
+                    <Text style={styles.statusPillText}>
+                      {item.processing_status === "completed"
+                        ? "✅ Report ready"
+                        : item.processing_status === "failed"
+                        ? "⚠️ Analysis failed"
+                        : item.processing_status === "processing"
+                        ? "🔄 Processing"
+                        : "⏳ Queued"}
+                    </Text>
                   </View>
                 </View>
-              )}
-            />
-          )}
-        </View>
+
+                {item.processing_status === "completed" && item.analysis_results ? (
+                  <View style={styles.reportBox}>
+                    <Text style={styles.reportTitle}>Checkup summary</Text>
+                    <Text style={styles.notesText}>
+                      {(() => {
+                        try {
+                          return JSON.parse(item.analysis_results)?.report?.summary ||
+                            "Report is ready for review.";
+                        } catch (_) {
+                          return "Report is ready for review.";
+                        }
+                      })()}
+                    </Text>
+                    <Text style={styles.reportDisclaimer}>Decision support for veterinary review</Text>
+                  </View>
+                ) : null}
+
+                {item.notes ? (
+                  <Text style={styles.notesText}>"{item.notes}"</Text>
+                ) : null}
+
+                <Text style={styles.mediaHeading}>Attached Secure Medical Media:</Text>
+                <View style={styles.mediaGrid}>
+                  {item.media_files?.map((media) => (
+                    <TouchableOpacity
+                      key={media.id}
+                      style={styles.mediaItem}
+                      onPress={() => handleOpenMedia(media.id, media.original_filename)}
+                    >
+                      <Text style={styles.mediaTypeIcon}>
+                        {media.media_type === "face_image"
+                          ? "📸 Face"
+                          : media.media_type === "incision_image"
+                          ? "🩹 Incision"
+                          : "🎥 Walk Video"}
+                      </Text>
+                      <Text style={styles.mediaFilename} numberOfLines={1}>
+                        {media.original_filename}
+                      </Text>
+                      {media.duration_seconds ? (
+                        <Text style={styles.durationTag}>{media.duration_seconds}s</Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+          />
+        )}
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.8)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 16,
-  },
   content: {
     backgroundColor: "#161e2e",
     borderRadius: 20,
     width: "100%",
     maxWidth: 580,
-    maxHeight: "88%",
-    padding: 24,
+    maxHeight: "100%",
+    padding: 16,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.1)",
   },
   header: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 18,
@@ -265,6 +257,7 @@ const styles = StyleSheet.create({
   },
   cardHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 10,
     marginBottom: 10,
@@ -283,7 +276,7 @@ const styles = StyleSheet.create({
   dateText: {
     color: "#9ca3af",
     fontSize: 13,
-    flex: 1,
+    flexGrow: 1,
   },
   statusPill: {
     backgroundColor: "rgba(245, 158, 11, 0.15)",
@@ -330,8 +323,8 @@ const styles = StyleSheet.create({
   },
   mediaGrid: {
     flexDirection: "row",
-    gap: 8,
     flexWrap: "wrap",
+    gap: 8,
   },
   mediaItem: {
     backgroundColor: "rgba(255, 255, 255, 0.05)",
@@ -341,7 +334,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 10,
     flex: 1,
-    minWidth: 110,
+    flexBasis: 110,
+    minWidth: 0,
     alignItems: "center",
   },
   mediaTypeIcon: {

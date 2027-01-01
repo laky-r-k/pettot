@@ -23,6 +23,9 @@ class User(Base):
     email = Column(String, unique=True, nullable=False, index=True)
     role = Column(String, nullable=False)
     license_number = Column(String, nullable=True)
+    bio = Column(String, nullable=True)
+    avatar_path = Column(String, nullable=True)
+    avatar_content_type = Column(String, nullable=True)
 
     pets = relationship("Pet", back_populates="owner")
     subscriptions_as_owner = relationship(
@@ -41,6 +44,9 @@ class Pet(Base):
     species = Column(String)
     age = Column(Integer)
     is_adopted = Column(Boolean, default=False)
+    bio = Column(String, nullable=True)
+    profile_photo_path = Column(String, nullable=True)
+    profile_photo_content_type = Column(String, nullable=True)
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
 
     owner = relationship("User", back_populates="pets")
@@ -95,6 +101,39 @@ class StatusUpdate(Base):
         "AnalysisJob", back_populates="status_update", uselist=False,
         cascade="all, delete-orphan",
     )
+
+
+class SocialPost(Base):
+    """An owner-authored social post about a pet, separate from clinical check-ins."""
+    __tablename__ = "social_posts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    pet_id = Column(Integer, ForeignKey("pets.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    caption = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+    pet = relationship("Pet")
+    author = relationship("User")
+    media_files = relationship(
+        "SocialPostMedia", back_populates="post", cascade="all, delete-orphan",
+        order_by="SocialPostMedia.position.asc()",
+    )
+
+
+class SocialPostMedia(Base):
+    __tablename__ = "social_post_media"
+
+    id = Column(Integer, primary_key=True, index=True)
+    post_id = Column(Integer, ForeignKey("social_posts.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_path = Column(String, nullable=False)
+    original_filename = Column(String, nullable=False)
+    content_type = Column(String, nullable=False)
+    file_size_bytes = Column(Integer, nullable=True)
+    position = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    post = relationship("SocialPost", back_populates="media_files")
 
     @property
     def analysis_job_id(self):
